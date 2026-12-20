@@ -67,9 +67,11 @@ export async function richiediPersistenza() {
 }
 
 // ---- Backup ----
+// La chiave di GitHub e lo stato della copia restano sul telefono: mai nel file di backup
+const SOLO_QUI = ['syncToken', 'syncStato'];
 export function creaBackup() {
   const dati = {};
-  for (const k of store.keys()) dati[k] = store.get(k);
+  for (const k of store.keys()) if (!SOLO_QUI.includes(k)) dati[k] = store.get(k);
   return {
     app: 'palestra',
     schema: SCHEMA,
@@ -124,8 +126,10 @@ export function leggiBackup(testo) {
 }
 
 export function applicaBackup(obj) {
+  const tenere = SOLO_QUI.map((k) => [k, store.get(k)]).filter(([, v]) => v !== null);
   store.clear();
-  for (const [k, v] of Object.entries(obj.dati)) store.set(k, v);
+  for (const [k, v] of Object.entries(obj.dati)) if (!SOLO_QUI.includes(k)) store.set(k, v);
+  for (const [k, v] of tenere) store.set(k, v);
 }
 
 export function riassuntoBackup(obj) {

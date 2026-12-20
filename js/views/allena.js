@@ -8,6 +8,7 @@ import * as T from '../timer.js';
 import { bloccaAutoAggiornamento } from '../app.js';
 import * as P from '../progressione.js';
 import * as G from '../traguardi.js';
+import { inviaPiano } from '../sync.js';
 
 let w = null;
 let prevCache = {};
@@ -567,6 +568,7 @@ async function termina() {
   chiuso = true;
   A.salva(finale);
   C.azzeraInCorso();
+  inviaPiano(); // copia su GitHub, se collegato
   T.fermaRiposo();
   toast(w.modifica ? 'Modifiche salvate' : 'Allenamento salvato');
   vai('/storico/' + finale.id, { sostituisci: true });

@@ -3,6 +3,7 @@ import { richiediPersistenza } from './store.js';
 import { caricaDati } from './dati.js';
 import { caricaStoricoIncluso } from './storico-incluso.js';
 import { avviaBenvenuto } from './benvenuto.js';
+import { inviaPiano } from './sync.js';
 import { renderAllenamento } from './views/allenamento.js';
 import { renderGiorno } from './views/scheda.js';
 import { renderModifica } from './views/modifica.js';
@@ -124,6 +125,11 @@ function aggiornaTitolo() {
   } else if (compatto) compatto.classList.remove('su');
 }
 window.addEventListener('scroll', () => { if (!rafTitolo) rafTitolo = requestAnimationFrame(aggiornaTitolo); }, { passive: true });
+
+// Copia su GitHub: all'apertura, quando torna la rete e quando l'app va in secondo piano
+setTimeout(inviaPiano, 4000);
+window.addEventListener('online', inviaPiano);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') inviaPiano(); });
 
 richiediPersistenza();
 avvia();

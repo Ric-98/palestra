@@ -9,7 +9,68 @@ import { vai } from '../router.js';
 import { bloccoGraficoSettimanale, collegaGraficoSettimanale } from './statistiche.js';
 import { mostraBenvenuto } from '../benvenuto.js';
 import * as G from '../traguardi.js';
+import * as S from '../sync.js';
 import { fase } from '../progressione.js';
+
+// Copia su GitHub: stato in una riga e foglio per chiave, invio e ripristino
+function testoSync() {
+  if (!S.attivo()) return 'Non collegata: tocca per inserire la chiave';
+  const st = S.stato();
+  if (st.errore) return 'Errore: ' + st.errore;
+  if (!st.ultimo) return 'Collegata, primo invio in attesa';
+  return 'Ultimo invio ' + new Date(st.ultimo).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+function foglioSync(el) {
+  const ridisegna = () => { const y = window.scrollY; renderProfilo(el); window.scrollTo(0, y); };
+  const collegata = S.attivo();
+  const corpo = collegata
+    ? `<p class="muted" style="margin:0 0 12px">Dopo ogni allenamento i dati vengono copiati nel repository privato ${S.REPO}. La chiave resta solo su questo telefono.</p>
+       <button type="button" class="btn block" id="sy-invia">Invia ora</button>
+       <button type="button" class="btn block" id="sy-ripristina" style="margin-top:8px">Ripristina da GitHub</button>
+       <button type="button" class="btn block" id="sy-scollega" style="margin-top:8px">Scollega</button>`
+    : `<p class="muted" style="margin:0 0 12px">Incolla la chiave di accesso creata su GitHub (inizia con github_pat_). Funziona solo con il repository privato ${S.REPO}.</p>
+       <input type="password" id="sy-chiave" class="input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" style="width:100%;box-sizing:border-box">
+       <button type="button" class="btn primary block" id="sy-salva" style="margin-top:10px">Collega</button>`;
+  const chiudi = mostraFoglio({ titolo: 'Copia su GitHub', corpoHtml: corpo, chiudiTesto: 'Chiudi' });
+  const q = (id) => document.querySelector('.sheet #' + id);
+  if (!collegata) {
+    q('sy-salva').onclick = async () => {
+      const t = q('sy-chiave').value.trim();
+      if (!t) { toast('Incolla la chiave'); return; }
+      q('sy-salva').disabled = true;
+      try {
+        await S.provaChiave(t);
+        store.set('syncToken', t);
+        await S.invia({ forza: true });
+        chiudi(); toast('Collegata: dati copiati su GitHub', 3000); ridisegna();
+      } catch (e) { q('sy-salva').disabled = false; toast(e.message, 3500); }
+    };
+    return;
+  }
+  q('sy-invia').onclick = async () => {
+    try { await S.invia({ forza: true }); chiudi(); toast('Dati copiati su GitHub'); ridisegna(); }
+    catch (e) { toast(e.message, 3500); }
+  };
+  q('sy-ripristina').onclick = async () => {
+    let obj;
+    try { obj = await S.scarica(); } catch (e) { toast(e.message, 3500); return; }
+    chiudi();
+    const r = riassuntoBackup(obj);
+    const ok = await conferma({
+      titolo: 'Ripristinare da GitHub?',
+      testo: `Copia del ${r.creato ? r.creato.toLocaleString('it-IT') : '?'}: ${r.allenamenti} allenamenti, ${r.misure} misure. I dati attuali sul telefono verranno sostituiti.`,
+      ok: 'Ripristina', pericoloso: true,
+    });
+    if (!ok) return;
+    applicaBackup(obj);
+    toast('Dati ripristinati');
+    setTimeout(() => location.reload(), 600);
+  };
+  q('sy-scollega').onclick = () => {
+    store.remove('syncToken'); store.remove('syncStato');
+    chiudi(); toast('Scollegata'); ridisegna();
+  };
+}
 
 // Costanza: anello degli allenamenti della settimana rispetto all'obiettivo
 function bloccoCostanza() {
@@ -118,6 +179,11 @@ export function renderProfilo(el) {
 
     <h2 class="section-title">Dati</h2>
     <div class="list">
+      <button type="button" class="list-item" id="btn-sync">
+        <span class="li-icon">${raw(icone.backup)}</span>
+        <span class="li-body"><div class="li-title">Copia su GitHub</div><div class="li-sub">${testoSync()}</div></span>
+        <span class="li-right">${raw(icone.chevron)}</span>
+      </button>
       <button type="button" class="list-item" id="btn-esporta">
         <span class="li-icon">${raw(icone.backup)}</span>
         <span class="li-body"><div class="li-title">Esporta backup</div><div class="li-sub">Salva tutti i dati in un file</div></span>
@@ -223,6 +289,8 @@ export function renderProfilo(el) {
       console.error(e);
     }
   };
+
+  el.querySelector('#btn-sync').onclick = () => foglioSync(el);
 
   const fileInput = el.querySelector('#file-importa');
   el.querySelector('#btn-importa').onclick = () => { fileInput.value = ''; fileInput.click(); };
