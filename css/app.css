@@ -887,3 +887,10 @@ body.in-allenamento .titolo-compatto { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .coach.entra, .set-row.appena::before, .set-row.appena .set-check, .chip-progresso, .set-check.pr-nuovo svg, .toast.record::after, .pg-medaglia { animation: none; }
 }
+
+/* Traguardi toccabili e foglio "dove l'hai preso" */
+button.tg-medaglia { border: 0; font: inherit; cursor: pointer; }
+.tg-dove { margin: 0 0 14px; }
+.tg-riga { margin: 0 0 6px; font-size: 17px; font-weight: 600; color: var(--accent); }
+.tg-quando { margin: 0 0 2px; font-size: 14px; color: var(--text); }
+.tg-dove .muted { margin: 0; font-size: 13px; }

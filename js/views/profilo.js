@@ -1,4 +1,4 @@
-import { html, raw, icone, toast, conferma, chiediTesto, mostraFoglio, isIOS, isStandalone, formattaBytes, formattaData } from '../ui.js';
+import { html, raw, esc, icone, toast, conferma, chiediTesto, mostraFoglio, isIOS, isStandalone, formattaBytes, formattaData } from '../ui.js';
 import { store, impostazioni, salvaImpostazioni, esportaBackup, leggiBackup, applicaBackup, riassuntoBackup } from '../store.js';
 import { APP_VERSION } from '../version.js';
 import { controllaAggiornamenti } from '../app.js';
@@ -96,8 +96,8 @@ function bloccoTraguardi() {
     <div class="tg-gruppo">
       <p class="tg-nome">${g.nome}</p>
       <div class="tg-medaglie">
-        ${g.presi.slice(-3).map((t) => html`<span class="tg-medaglia preso">${raw(icone.trofeo)}<span>${t.testo}</span></span>`)}
-        ${g.prossimo ? html`<span class="tg-medaglia">${raw(icone.trofeo)}<span>${g.prossimo.testo}</span><i style="--p:${Math.round(g.prossimo.progresso * 100)}%"></i></span>` : ''}
+        ${g.presi.map((t) => html`<button type="button" class="tg-medaglia preso" data-tg="${t.id}">${raw(icone.trofeo)}<span>${t.testo}</span></button>`)}
+        ${g.prossimo ? html`<button type="button" class="tg-medaglia" data-tg-prossimo="${g.id}">${raw(icone.trofeo)}<span>${g.prossimo.testo}</span><i style="--p:${Math.round(g.prossimo.progresso * 100)}%"></i></button>` : ''}
       </div>
     </div>`)}</div>`;
 }
@@ -291,6 +291,31 @@ export function renderProfilo(el) {
   };
 
   el.querySelector('#btn-sync').onclick = () => foglioSync(el);
+  // Tocco su un traguardo: dove e quando l'hai preso, o quanto manca al prossimo
+  const gruppiTg = G.traguardi();
+  el.querySelectorAll('[data-tg]').forEach((b) => {
+    b.onclick = () => {
+      const t = gruppiTg.flatMap((g) => g.presi).find((x) => x.id === b.dataset.tg);
+      if (!t) return;
+      const d = t.dove();
+      const quando = d ? new Date(d.data).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
+      const corpo = d
+        ? `<div class="tg-dove">${d.riga ? `<p class="tg-riga">${esc(d.riga)}</p>` : ''}<p class="tg-quando">${esc(quando)}</p><p class="muted">${esc(d.titolo)}</p></div>
+           <button type="button" class="btn block" id="tg-apri">Apri l'allenamento</button>`
+        : '<p class="muted">Non trovo l\'allenamento con cui l\'hai preso.</p>';
+      const chiudi = mostraFoglio({ titolo: t.testo, corpoHtml: corpo, chiudiTesto: 'Chiudi' });
+      const apri = document.querySelector('.sheet #tg-apri');
+      if (apri) apri.onclick = () => { chiudi(); vai('/storico/' + d.id); };
+    };
+  });
+  el.querySelectorAll('[data-tg-prossimo]').forEach((b) => {
+    b.onclick = () => {
+      const g = gruppiTg.find((x) => x.id === b.dataset.tgProssimo);
+      if (!g || !g.prossimo) return;
+      const unita = g.id.includes('ton') ? 'tonnellate' : g.id === 'kg' ? 'kg' : g.id === 'fila' ? 'settimane' : 'allenamenti';
+      toast(`Ne mancano ${g.prossimo.manca.toLocaleString('it-IT')} ${unita}`, 2600);
+    };
+  });
 
   const fileInput = el.querySelector('#file-importa');
   el.querySelector('#btn-importa').onclick = () => { fileInput.value = ''; fileInput.click(); };
