@@ -76,6 +76,7 @@ async function avvia() {
       const esito = r.handler(view, params);
       if (typeof esito === 'function') smonta = esito;
       window.scrollTo(0, 0);
+      agganciaTitolo();
     };
     const primaVolta = pathPrecedente === null;
     const dPrima = primaVolta ? 0 : profondita(pathPrecedente);
@@ -99,6 +100,30 @@ async function avvia() {
     }
   });
 }
+
+// ---- Titolo che reagisce allo scorrimento (stile iOS) ----
+// Tirando la pagina oltre l'inizio il titolo grande si allunga un poco (l'elastico è quello di
+// iOS); scorrendo in giù il titolo grande sfuma e compare quello piccolo nella barra in alto.
+const compatto = document.getElementById('titolo-compatto');
+let titoloGrande = null;
+let rafTitolo = 0;
+function agganciaTitolo() {
+  titoloGrande = view.querySelector('.page-title');
+  if (compatto) compatto.textContent = titoloGrande ? titoloGrande.textContent.trim() : '';
+  aggiornaTitolo();
+}
+function aggiornaTitolo() {
+  rafTitolo = 0;
+  const y = window.scrollY;
+  if (titoloGrande) {
+    const tira = Math.max(0, -y);
+    const p = Math.max(0, Math.min(1, (y - 8) / 36));
+    titoloGrande.style.transform = tira ? `scale(${1 + Math.min(tira, 160) / 650})` : p ? `translateY(${p * 6}px) scale(${1 - p * 0.08})` : '';
+    titoloGrande.style.opacity = String(1 - p);
+    if (compatto) compatto.classList.toggle('su', p >= 0.95);
+  } else if (compatto) compatto.classList.remove('su');
+}
+window.addEventListener('scroll', () => { if (!rafTitolo) rafTitolo = requestAnimationFrame(aggiornaTitolo); }, { passive: true });
 
 richiediPersistenza();
 avvia();

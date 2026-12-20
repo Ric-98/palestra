@@ -28,7 +28,6 @@ body {
   font-size: 17px;
   line-height: 1.35;
   -webkit-font-smoothing: antialiased;
-  overscroll-behavior-y: none;
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
@@ -750,4 +749,141 @@ html[data-nav="tab"]::view-transition-new(root) { animation-name: vt-fade-in; an
   .sheet, .sheet-backdrop, .toast { animation: none; }
 }
 .allena-stats { gap: 18px; }
-.allena-stats #st-manca { white-space: nowrap; }
+.allena-stats #st-fine { white-space: nowrap; }
+
+/* Precedente su due righe: kg × reps, sotto l'RPE */
+.set-prev .prev-set, .set-prev .prev-rpe { display: block; overflow: hidden; text-overflow: ellipsis; }
+.set-prev .prev-rpe { font-size: 10.5px; color: var(--text-3); line-height: 1.2; margin-top: 1px; }
+button.set-prev { text-decoration: none; }
+button.set-prev .prev-set { text-decoration: underline dotted; text-decoration-color: var(--text-3); text-underline-offset: 3px; }
+
+/* =====================================================================
+   Registro: titolo e Termina in alto con il timer sotto, statistiche in basso
+   ===================================================================== */
+.allena-head .allena-top { padding-bottom: 8px; }
+.allena-head { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.allena-piede {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0;
+  justify-content: space-between; border-bottom: 0; border-top: 1px solid var(--line);
+  padding: 10px max(calc(var(--gutter) + 4px), calc((100% - 640px) / 2 + var(--gutter))) calc(var(--safe-bottom) + 12px);
+  background: rgba(0,0,0,.92); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+body.in-allenamento .view { padding-bottom: calc(var(--safe-bottom) + 110px); }
+/* Tastiera aperta: la barra in basso sparisce (iOS la porterebbe a metà schermo) */
+body.tastiera .allena-piede { display: none; }
+
+/* Timer: galleggia sotto la barra in alto, sopra le schede */
+.allena-head .timer-bar {
+  position: absolute; top: calc(100% + 8px); bottom: auto; left: var(--gutter); right: var(--gutter);
+  width: auto; transform: none;
+}
+.timer-time { border: 0; background: none; padding: 0; }
+.timer-pallino {
+  position: absolute; top: calc(100% + 8px); right: var(--gutter); z-index: 25;
+  width: 62px; height: 62px; border: 0; border-radius: 50%; padding: 0;
+  background: rgba(28,28,30,.97);
+  box-shadow: 0 6px 20px rgba(0,0,0,.6), inset 0 0 0 1.5px rgba(217,184,92,.55);
+  display: grid; place-items: center; overflow: hidden;
+  transition: transform .09s ease, opacity .09s ease;
+}
+.timer-pallino:active { transform: scale(.94); opacity: .85; }
+/* La torta: lo spicchio dorato è il riposo che resta e si mangia in senso orario */
+@property --resto { syntax: '<percentage>'; inherits: true; initial-value: 100%; }
+.timer-pallino { --resto: 100%; transition: --resto .25s linear, transform .09s ease, opacity .09s ease; }
+.tp-torta {
+  position: absolute; inset: 5px; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent calc(100% - var(--resto)), rgba(217,184,92,.30) 0);
+}
+.tp-tempo { position: relative; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; letter-spacing: -0.2px; }
+.timer-pallino.over { box-shadow: 0 6px 20px rgba(0,0,0,.6), inset 0 0 0 1.5px rgba(255,255,255,.5); }
+.timer-pallino.over .tp-tempo { font-size: 13px; color: var(--accent); }
+
+/* =====================================================================
+   Movimento ed emozione: titolo elastico, coach, spunta, record, pagella
+   ===================================================================== */
+/* 1-2. Titolo grande: si allunga tirando, sfuma scorrendo; quello piccolo compare in alto */
+.page-title { transform-origin: left bottom; will-change: transform, opacity; }
+.titolo-compatto {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 15; pointer-events: none;
+  height: calc(var(--safe-top) + 44px); padding-top: var(--safe-top); box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px; font-weight: 600; color: var(--text);
+  background: rgba(0,0,0,.86); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--line);
+  opacity: 0; transform: translateY(-4px); transition: opacity .18s ease, transform .18s ease;
+}
+.titolo-compatto.su { opacity: 1; transform: none; }
+body.in-allenamento .titolo-compatto { display: none; }
+
+/* 4. Il coach sotto il nome dell'esercizio */
+.coach { margin: 8px 2px 4px; padding: 2px 0 2px 10px; border-left: 2px solid var(--accent); }
+.coach-testo { margin: 0; font-size: 13.5px; line-height: 1.4; color: var(--text); }
+.coach-sub { margin: 3px 0 0; font-size: 11.5px; color: var(--text-2); }
+.coach.coach-sotto, .coach.coach-ripresa, .coach.coach-calo { border-left-color: var(--text-3); }
+.coach.entra { animation: coach-entra .6s cubic-bezier(.2,.9,.3,1) var(--ritardo, 0ms) both; }
+@keyframes coach-entra { 0% { opacity: 0; transform: translateY(12px) scale(.98); } 60% { opacity: 1; transform: translateY(-2px); } 100% { opacity: 1; transform: none; } }
+
+/* 3. Spunta a molla, riga che si riempie, confronto che sale */
+.set-row { position: relative; }
+.set-row.done.appena { background: transparent; }
+.set-row.appena::before {
+  content: ''; position: absolute; inset: 0; border-radius: 10px; background: var(--oro-tinta);
+  transform-origin: left center; animation: riga-riempie .45s cubic-bezier(.2,.8,.2,1) both; z-index: 0;
+}
+.set-row > * { position: relative; z-index: 1; }
+.set-row.appena .set-check { animation: spunta-molla .45s cubic-bezier(.3,1.45,.5,1) both; }
+@keyframes riga-riempie { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes spunta-molla { 0% { transform: scale(.65); } 55% { transform: scale(1.16); } 100% { transform: scale(1); } }
+.chip-progresso {
+  position: absolute !important; right: 48px; top: -6px; z-index: 3 !important; pointer-events: none;
+  font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap;
+  animation: chip-sale 1.4s ease-out .12s both;
+}
+.chip-progresso.su { color: var(--accent); }
+@keyframes chip-sale { 0% { opacity: 0; transform: translateY(6px); } 18% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-22px); } }
+
+/* 5. Record: il trofeo scatta e un solo riflesso passa sull'avviso */
+.set-check.pr-nuovo svg { animation: trofeo-scatta .6s cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes trofeo-scatta { 0% { transform: scale(.3) rotate(-12deg); } 60% { transform: scale(1.3) rotate(4deg); } 100% { transform: none; } }
+.toast.record { color: var(--accent); font-weight: 600; overflow: hidden; }
+.toast.record::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.28), transparent);
+  transform: translateX(-120%); animation: riflesso .9s ease-in-out .25s 1 both;
+}
+@keyframes riflesso { to { transform: translateX(300%); } }
+
+/* 6. Pagella e anello della costanza */
+.pagella { display: flex; align-items: center; gap: 16px; margin: 2px 0 10px; }
+.pg-anello, .cs-anello { width: 78px; height: 78px; flex: none; transform: rotate(-90deg); fill: none; }
+.pg-fondo { stroke: var(--bg-elev-2); stroke-width: 3; }
+.pg-arco { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; transition: stroke-dashoffset .9s cubic-bezier(.2,.8,.2,1); }
+.pagella .pg-arco { transition: none; }
+.pg-numeri { display: grid; gap: 6px; }
+.pg-numeri span { display: block; font-size: 11.5px; color: var(--text-2); }
+.pg-numeri strong { display: block; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.2px; }
+.pg-numeri em { display: block; font-style: normal; font-size: 11.5px; color: var(--accent); }
+.pg-frase { margin: 0 0 10px; font-size: 14px; color: var(--text); }
+.pg-traguardi { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.pg-medaglia { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--accent); background: var(--oro-tinta); padding: 6px 10px; border-radius: 999px; animation: spunta-molla .5s cubic-bezier(.3,1.45,.5,1) .9s both; }
+.pg-medaglia svg { width: 14px; height: 14px; }
+
+.costanza { display: flex; align-items: center; gap: 16px; width: 100%; border: 0; text-align: left; color: var(--text); }
+.cs-anello { width: 64px; height: 64px; }
+.cs-testo { display: grid; gap: 3px; }
+.cs-titolo { font-size: 15px; font-weight: 600; }
+.cs-sub { font-size: 12.5px; color: var(--text-2); }
+.cs-modifica { font-size: 11.5px; color: var(--accent); }
+
+.traguardi { display: grid; gap: 10px; }
+.tg-gruppo { background: var(--bg-elev); border-radius: var(--radius); padding: 12px 14px; }
+.tg-nome { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--text-3); }
+.tg-medaglie { display: flex; flex-wrap: wrap; gap: 6px; }
+.tg-medaglia { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); background: var(--bg-elev-2); padding: 6px 10px; border-radius: 999px; }
+.tg-medaglia svg { width: 14px; height: 14px; }
+.tg-medaglia.preso { color: var(--accent); background: var(--oro-tinta); font-weight: 600; }
+.tg-medaglia i { position: absolute; left: 0; bottom: 0; height: 2px; width: var(--p); background: var(--accent); opacity: .7; }
+
+@media (prefers-reduced-motion: reduce) {
+  .coach.entra, .set-row.appena::before, .set-row.appena .set-check, .chip-progresso, .set-check.pr-nuovo svg, .toast.record::after, .pg-medaglia { animation: none; }
+}

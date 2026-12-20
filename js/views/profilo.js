@@ -8,6 +8,38 @@ import { sbloccaAudio, suonaFineRiposo, avviaTimerIphone } from '../timer.js';
 import { vai } from '../router.js';
 import { bloccoGraficoSettimanale, collegaGraficoSettimanale } from './statistiche.js';
 import { mostraBenvenuto } from '../benvenuto.js';
+import * as G from '../traguardi.js';
+import { fase } from '../progressione.js';
+
+// Costanza: anello degli allenamenti della settimana rispetto all'obiettivo
+function bloccoCostanza() {
+  const ob = G.obiettivoSettimana();
+  const fatti = G.allenamentiQuestaSettimana();
+  const fila = G.settimaneDiFila();
+  const quota = Math.min(1, fatti / ob);
+  return html`
+    <button type="button" class="card costanza" id="btn-obiettivo" data-quota="${quota}">
+      <svg class="cs-anello" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" class="pg-fondo"/><circle cx="22" cy="22" r="19" class="pg-arco" pathLength="100"/></svg>
+      <span class="cs-testo">
+        <span class="cs-titolo">${fatti} di ${ob} questa settimana</span>
+        <span class="cs-sub">${fila ? `${fila} ${fila === 1 ? 'settimana' : 'settimane'} di fila con l'obiettivo centrato` : fatti >= ob ? 'Obiettivo centrato' : `Ne mancano ${ob - fatti} per centrare l'obiettivo`}</span>
+        <span class="cs-modifica">Obiettivo: ${ob} a settimana</span>
+      </span>
+    </button>`;
+}
+
+// Traguardi: quelli presi in oro, il prossimo di ogni gruppo con quanto manca
+function bloccoTraguardi() {
+  const gruppi = G.traguardi();
+  return html`<div class="traguardi">${gruppi.map((g) => html`
+    <div class="tg-gruppo">
+      <p class="tg-nome">${g.nome}</p>
+      <div class="tg-medaglie">
+        ${g.presi.slice(-3).map((t) => html`<span class="tg-medaglia preso">${raw(icone.trofeo)}<span>${t.testo}</span></span>`)}
+        ${g.prossimo ? html`<span class="tg-medaglia">${raw(icone.trofeo)}<span>${g.prossimo.testo}</span><i style="--p:${Math.round(g.prossimo.progresso * 100)}%"></i></span>` : ''}
+      </div>
+    </div>`)}</div>`;
+}
 
 function statistiche() {
   const allenamenti = A.tutti();
@@ -58,6 +90,23 @@ export function renderProfilo(el) {
     </div>
 
     <div class="card" style="margin-top:4px">${bloccoGraficoSettimanale(el, { compatto: true })}</div>
+
+    <h2 class="section-title">Costanza</h2>
+    ${bloccoCostanza()}
+
+    <h2 class="section-title">Coach</h2>
+    <div class="card">
+      <div class="segmented" id="fase">
+        <button type="button" data-fase="massa" class="${fase() === 'massa' ? 'on' : ''}">Massa</button>
+        <button type="button" data-fase="definizione" class="${fase() === 'definizione' ? 'on' : ''}">Definizione</button>
+      </div>
+      <p class="card-sub" style="margin-top:10px">${fase() === 'massa'
+        ? 'Il coach ti spinge a salire di carico e di ripetizioni appena chiudi il range.'
+        : 'Il coach punta a farti tenere carichi e ripetizioni; propone di salire solo con margine evidente.'}</p>
+    </div>
+
+    <h2 class="section-title">Traguardi</h2>
+    ${bloccoTraguardi()}
 
     <h2 class="section-title">Dashboard</h2>
     <div class="grid-2">
@@ -140,6 +189,23 @@ export function renderProfilo(el) {
   // --- eventi ---
   collegaGraficoSettimanale(el, () => { const y = window.scrollY; renderProfilo(el); window.scrollTo(0, y); });
   el.querySelectorAll('[data-vai]').forEach((b) => { b.onclick = () => vai(b.dataset.vai); });
+  const ridisegna = () => { const y = window.scrollY; renderProfilo(el); window.scrollTo(0, y); };
+  el.querySelectorAll('#fase [data-fase]').forEach((b) => {
+    b.onclick = () => { salvaImpostazioni({ fase: b.dataset.fase }); ridisegna(); };
+  });
+  const cs = el.querySelector('.costanza');
+  if (cs) requestAnimationFrame(() => setTimeout(() => cs.querySelector('.pg-arco').style.strokeDashoffset = String(100 - Number(cs.dataset.quota) * 100), 120));
+  el.querySelector('#btn-obiettivo').onclick = () => {
+    const ob = G.obiettivoSettimana();
+    const chiudi = mostraFoglio({
+      titolo: 'Allenamenti a settimana',
+      corpoHtml: `<div class="scelte griglia">${[2, 3, 4, 5, 6, 7].map((n) => `<button type="button" class="scelta ${n === ob ? 'on' : ''}" data-n="${n}">${n}</button>`).join('')}</div>`,
+      chiudiTesto: 'Annulla',
+    });
+    document.querySelectorAll('.sheet [data-n]').forEach((b) => {
+      b.onclick = () => { chiudi(); salvaImpostazioni({ obiettivoSettimana: Number(b.dataset.n) }); ridisegna(); };
+    });
+  };
   el.querySelector('#btn-nome').onclick = async () => {
     const v = await chiediTesto({ titolo: 'Il tuo nome', valore: imp.nome || '', placeholder: 'es. rico' });
     if (v === null) return;

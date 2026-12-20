@@ -26,10 +26,12 @@ export function html(strings, ...vals) {
 }
 
 let toastTimer = null;
-export function toast(msg, ms = 2200) {
+export function toast(msg, ms = 2200, classe = '') {
   const el = document.getElementById('toast');
   if (!el) return;
   el.textContent = msg;
+  el.className = 'toast' + (classe ? ' ' + classe : '');
+  el.hidden = true; void el.offsetWidth; // riparte l'animazione anche se era già visibile
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, ms);
