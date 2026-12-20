@@ -67,6 +67,10 @@ export function passo(exId, kgAttuale, lista = null) {
   return { passo: p, piccolo };
 }
 
+// Esercizi con i manubri: dal nome, più quelli che nel nome non lo dicono
+const MANUBRI_ID = ['curl-alternato-seduto', 'laterali-seduto'];
+export const manubri = (e) => MANUBRI_ID.includes(e.exId) || /manubri/i.test(`${e.exId} ${e.nome || ''}`);
+
 // Massimale stimato migliore di una seduta
 const rmSeduta = (x) => Math.max(0, ...x.serie.map((s) => A.oneRm(num(s.kg), num(s.reps))));
 
@@ -167,7 +171,9 @@ export function consiglio(e, escludiId = null) {
 
   const ult = lista[0].serie;
   const kgRef = Math.max(...ult.map((s) => num(s.kg) || 0));
-  const { passo: p, piccolo } = passo(e.exId, kgRef, lista);
+  let { passo: p, piccolo } = passo(e.exId, kgRef, lista);
+  // Manubri: si sale di 2 kg (regola di Riccardo); sotto i 10 kg vale il passo dello storico
+  if (manubri(e) && kgRef >= 10) { p = 2; piccolo = 2; }
   const unita = 0.25;
   const trend = andamento(lista);
   const prevDi = (j) => ult[j] || ult[ult.length - 1];
