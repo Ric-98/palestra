@@ -28,9 +28,24 @@ export async function caricaDati() {
   for (const x of e) for (const a of x.alias || []) perAlias.set(a.toLowerCase(), x.id);
 }
 
-export function tuttiEsercizi() { return esercizi || []; }
-export function esercizio(id) { return perId.get(id) || null; }
-export function nomeEsercizio(id, fallback = '') { const e = perId.get(id); return e ? e.nome : fallback; }
+// Esercizi creati dall'utente: stanno sul dispositivo e finiscono nel backup
+const MIEI = 'eserciziMiei';
+function eserciziMiei() { return store.get(MIEI, []) || []; }
+export function tuttiEsercizi() { return [...(esercizi || []), ...eserciziMiei()]; }
+export function esercizio(id) { return perId.get(id) || eserciziMiei().find((x) => x.id === id) || null; }
+export function nomeEsercizio(id, fallback = '') { const e = esercizio(id); return e ? e.nome : fallback; }
+export function gruppiMuscolari() { return Array.from(new Set((esercizi || []).map((e) => e.gruppo).filter(Boolean))).sort(); }
+// Se il nome c'è già si usa quello che esiste
+export function creaEsercizio(nome, gruppo) {
+  const n = nome.trim();
+  const gia = tuttiEsercizi().find((e) => e.nome.toLowerCase() === n.toLowerCase());
+  if (gia) return gia;
+  const e = { id: 'mio-' + Date.now().toString(36), nome: n, gruppo: gruppo || 'Altro', riposo: 120, mio: true };
+  return store.set(MIEI, [...eserciziMiei(), e]) ? e : null;
+}
+export function rinominaEsercizio(id, nome) {
+  store.set(MIEI, eserciziMiei().map((e) => (e.id === id ? { ...e, nome: nome.trim() } : e)));
+}
 export function idDaAlias(nome) { return perAlias.get(String(nome).toLowerCase()) || null; }
 
 // ---- Schede e modifiche dell'utente ----
@@ -73,10 +88,10 @@ export function salvaGiorno(schedaId, giornoId, dati) {
   m.giorni[giornoId] = { nome: dati.nome, esercizi: dati.esercizi };
   salvaModifiche(schedaId, m);
 }
-export function aggiungiGiorno(schedaId, nome) {
+export function aggiungiGiorno(schedaId, nome, esercizi = []) {
   const m = modificheScheda(schedaId);
   const id = 'g-' + Date.now().toString(36);
-  m.aggiunti = [...(m.aggiunti || []), { id, nome, esercizi: [] }];
+  m.aggiunti = [...(m.aggiunti || []), { id, nome, esercizi }];
   salvaModifiche(schedaId, m);
   return id;
 }
@@ -112,16 +127,15 @@ export function espandiSerie(serie) {
   return [];
 }
 
-// Riassunto tipo "2x6-10 · 1x12" per le liste
-export function riassuntoSerie(serie) {
-  const arr = espandiSerie(serie);
+// Serie uguali di fila messe insieme: [{ n: 2, reps: '6-10', nota: '' }, { n: 1, reps: '12', nota: '...' }]
+export function raggruppaSerie(serie) {
   const out = [];
-  for (const s of arr) {
+  for (const s of espandiSerie(serie)) {
     const last = out[out.length - 1];
-    if (last && last.reps === s.reps && !s.nota && !last.nota) last.n++;
+    if (last && last.reps === s.reps && last.nota === (s.nota || '')) last.n++;
     else out.push({ n: 1, reps: s.reps, nota: s.nota || '' });
   }
-  return out.map((o) => `${o.n}x${o.reps}${o.nota ? ' ' + o.nota : ''}`).join(' · ');
+  return out;
 }
 
 // ---- Diete ----

@@ -25,17 +25,33 @@ export function html(strings, ...vals) {
   return new Raw(out);
 }
 
+// "1 serie", "3 serie", "1 giorno", "4 giorni"
+export const conta = (n, uno, tanti) => `${Number(n).toLocaleString('it-IT')} ${Number(n) === 1 ? uno : tanti}`;
+
 let toastTimer = null;
-export function toast(msg, ms = 2200, classe = '') {
+// azione: { testo, fai } mette un bottone nell'avviso (per esempio Annulla)
+export function toast(msg, ms = 2200, classe = '', azione = null) {
   const el = document.getElementById('toast');
   if (!el) return;
   el.textContent = msg;
-  el.className = 'toast' + (classe ? ' ' + classe : '');
+  if (azione) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-azione';
+    b.textContent = azione.testo;
+    b.onclick = () => { el.hidden = true; azione.fai(); };
+    el.appendChild(b);
+  }
+  el.className = 'toast' + (classe ? ' ' + classe : '') + (azione ? ' con-azione' : '');
   el.hidden = true; void el.offsetWidth; // riparte l'animazione anche se era già visibile
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, ms);
 }
+// Cosa tolta con un tocco: si può rimettere per qualche secondo
+export function toastAnnulla(msg, fai) { toast(msg, 6000, '', { testo: 'Annulla', fai }); }
+// Cambiando schermata l'Annulla non avrebbe più niente su cui agire
+export function chiudiToastAzione() { const t = document.querySelector('.toast.con-azione'); if (t) t.hidden = true; }
 
 function apriFoglio(contenuto) {
   const back = document.createElement('div');
@@ -53,18 +69,20 @@ function apriFoglio(contenuto) {
   return { back, chiudi };
 }
 
-export function conferma({ titolo, testo = '', ok = 'OK', annulla = 'Annulla', pericoloso = false }) {
+// true = primo bottone, false = secondo, null = tocco fuori dal foglio.
+// Se il secondo bottone fa qualcosa (secondoPericoloso), null va trattato a parte: fuori non succede nulla.
+export function conferma({ titolo, testo = '', ok = 'OK', annulla = 'Annulla', pericoloso = false, secondoPericoloso = false }) {
   return new Promise((resolve) => {
     const { back, chiudi } = apriFoglio(`
       <h3>${esc(titolo)}</h3>
       ${testo ? `<p>${esc(testo)}</p>` : ''}
       <div class="actions">
         <button type="button" class="btn ${pericoloso ? 'danger' : 'primary'}" data-ok>${esc(ok)}</button>
-        <button type="button" class="btn" data-annulla>${esc(annulla)}</button>
+        <button type="button" class="btn ${secondoPericoloso ? 'rosso' : ''}" data-annulla>${esc(annulla)}</button>
       </div>`);
     back.querySelector('[data-ok]').onclick = () => { chiudi(); resolve(true); };
     back.querySelector('[data-annulla]').onclick = () => { chiudi(); resolve(false); };
-    back.addEventListener('annulla', () => resolve(false));
+    back.addEventListener('annulla', () => resolve(null));
   });
 }
 
@@ -95,6 +113,7 @@ export function mostraFoglio({ titolo, corpoHtml, chiudiTesto = 'Chiudi' }) {
       <button type="button" class="btn" data-annulla>${esc(chiudiTesto)}</button>
     </div>`);
   back.querySelector('[data-annulla]').onclick = chiudi;
+  chiudi.foglio = back.querySelector('.sheet'); // un foglio precedente può essere ancora lì che si chiude
   return chiudi;
 }
 
@@ -109,6 +128,13 @@ export function formattaBytes(n) {
 
 export function formattaData(d, opts = { day: 'numeric', month: 'short', year: 'numeric' }) {
   return new Intl.DateTimeFormat('it-IT', opts).format(d);
+}
+
+// "4 nov 2026 – 10 gen 2027" per schede e diete in archivio (date salvate come AAAA-MM-GG)
+export function periodo(x) {
+  const d = (s) => formattaData(new Date(s + 'T12:00:00'));
+  if (x.dal && x.al) return `${d(x.dal)} – ${d(x.al)}`;
+  return x.dal ? `Dal ${d(x.dal)}` : x.al ? `Fino al ${d(x.al)}` : '';
 }
 
 const svg = (p, vb = '0 0 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${p}</svg>`;
@@ -135,6 +161,8 @@ export const icone = {
   timer: svg('<path d="M9 1h6v2H9zm3 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm-1 2h2v5h-2z"/>'),
   nota: svg('<path d="M6 2h9l5 5v15H6zm8 1.5V8h4.5zM8 11h8v2H8zm0 4h8v2H8z"/>'),
   giu: svg('<path d="M12 15.4l-6-6L7.4 8l4.6 4.6L16.6 8 18 9.4z"/>'),
+  su: svg('<path d="M12 8.6l6 6-1.4 1.4-4.6-4.6L7.4 16 6 14.6z"/>'),
+  x: svg('<path d="M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/>'),
   piu: svg('<path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/>'),
   indietro: svg('<path d="M15.4 7.4L10.8 12l4.6 4.6L14 18l-6-6 6-6z"/>'),
   play: svg('<path d="M8 5v14l11-7z"/>'),

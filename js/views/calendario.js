@@ -1,5 +1,5 @@
 // Calendario mensile con i giorni allenati.
-import { html, raw, icone, formattaData } from '../ui.js';
+import { html, raw, icone, conta, formattaData } from '../ui.js';
 import { vai, indietro } from '../router.js';
 import * as A from '../allenamenti.js';
 
@@ -30,7 +30,7 @@ export function renderCalendario(el) {
       <div class="card">
         <div class="row between" style="margin-bottom:10px">
           <button type="button" class="icon-btn small" id="btn-prev" aria-label="Mese precedente">${raw(icone.indietro)}</button>
-          <div style="text-align:center"><strong style="text-transform:capitalize">${formattaData(primo, { month: 'long', year: 'numeric' })}</strong><div class="muted small">${nelMese} giorni allenati</div></div>
+          <div style="text-align:center"><strong style="text-transform:capitalize">${formattaData(primo, { month: 'long', year: 'numeric' })}</strong><div class="muted small">${conta(nelMese, 'giorno allenato', 'giorni allenati')}</div></div>
           <button type="button" class="icon-btn small" id="btn-next" aria-label="Mese successivo" style="transform:scaleX(-1)">${raw(icone.indietro)}</button>
         </div>
         <div class="cal-griglia">

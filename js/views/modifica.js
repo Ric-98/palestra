@@ -1,14 +1,16 @@
 // Editor di un giorno della scheda: nome, esercizi, serie, note, avvicinamento, superserie, ordine.
-import { html, raw, esc, icone, toast, conferma, mostraFoglio } from '../ui.js';
+import { html, raw, icone, toast, toastAnnulla, chiudiToastAzione, conferma } from '../ui.js';
 import { vai, indietro } from '../router.js';
-import { scheda, giorno, esercizio, tuttiEsercizi, espandiSerie, salvaGiorno, rimuoviGiorno, ripristinaGiorno, giornoOriginale } from '../dati.js';
+import { scegliEsercizio } from './scegli.js';
+import { scheda, giorno, esercizio, espandiSerie, salvaGiorno, aggiungiGiorno, rimuoviGiorno, ripristinaGiorno, giornoOriginale } from '../dati.js';
 
 const SUPERSET = ['', 'A', 'B', 'C', 'D'];
 
 export function renderModifica(el, params) {
   const s = scheda(params.scheda);
-  const g = giorno(params.scheda, params.giorno);
-  if (!s || !g) { vai('/allenamento', { sostituisci: true }); return; }
+  const nuovo = params.giorno === 'nuovo'; // si crea solo quando si salva
+  const g = nuovo ? { id: null, nome: '', esercizi: [] } : giorno(params.scheda, params.giorno);
+  if (!s || !g) { vai('/allenamento', { sostituisci: true }); return undefined; }
   const originale = giornoOriginale(params.scheda, params.giorno);
 
   // copia di lavoro
@@ -20,6 +22,8 @@ export function renderModifica(el, params) {
     superset: v.superset || '',
     avvicinamento: v.avvicinamento === true,
   }));
+  const foto = () => JSON.stringify([nome, voci]);
+  const inizio = foto();
 
   function cardVoce(v, i) {
     const cat = esercizio(v.ex) || { nome: v.ex, gruppo: '' };
@@ -28,8 +32,8 @@ export function renderModifica(el, params) {
         <div class="row between">
           <div style="min-width:0"><p class="card-title" style="color:var(--accent); margin:0">${cat.nome}</p><p class="card-sub">${cat.gruppo}</p></div>
           <div class="row" style="gap:4px; flex:none">
-            <button type="button" class="icon-btn small" data-az="su" data-i="${i}" aria-label="Sposta su" ${i === 0 ? 'disabled' : ''}>${raw(icone.giu)}</button>
-            <button type="button" class="icon-btn small" data-az="giu" data-i="${i}" aria-label="Sposta giù" ${i === voci.length - 1 ? 'disabled' : ''} style="transform:scaleY(-1)">${raw(icone.giu)}</button>
+            <button type="button" class="icon-btn small" data-az="su" data-i="${i}" aria-label="Sposta su" ${i === 0 ? 'disabled' : ''}>${raw(icone.su)}</button>
+            <button type="button" class="icon-btn small" data-az="giu" data-i="${i}" aria-label="Sposta giù" ${i === voci.length - 1 ? 'disabled' : ''}>${raw(icone.giu)}</button>
             <button type="button" class="icon-btn small rosso" data-az="rimuovi" data-i="${i}" aria-label="Rimuovi esercizio">${raw(icone.cestino)}</button>
           </div>
         </div>
@@ -40,7 +44,7 @@ export function renderModifica(el, params) {
               <span class="set-num" style="display:grid;place-items:center">${j + 1}</span>
               <input class="input piccolo" data-campo="reps" data-i="${i}" data-j="${j}" value="${x.reps}" placeholder="6-10" inputmode="numeric">
               <input class="input piccolo" data-campo="notaSet" data-i="${i}" data-j="${j}" value="${x.nota}" placeholder="es. 2'' di picco">
-              <button type="button" class="icon-btn small" data-az="rimuovi-set" data-i="${i}" data-j="${j}" aria-label="Togli serie">✕</button>
+              <button type="button" class="icon-btn small" data-az="rimuovi-set" data-i="${i}" data-j="${j}" aria-label="Togli serie">${raw(icone.x)}</button>
             </div>`)}
           <button type="button" class="btn small" data-az="aggiungi-set" data-i="${i}" style="margin-top:6px">+ Serie</button>
         </div>
@@ -63,22 +67,28 @@ export function renderModifica(el, params) {
     el.innerHTML = html`
       <header class="page-head">
         <button type="button" class="btn ghost small" id="btn-annulla">Annulla</button>
-        <div class="muted">Modifica giorno</div>
+        <div class="muted">${nuovo ? 'Nuovo giorno' : 'Modifica giorno'}</div>
         <button type="button" class="btn primary small" id="btn-salva">Salva</button>
       </header>
       <label class="campo"><span class="li-sub">Nome del giorno</span><input class="input" id="in-nome" value="${nome}" placeholder="es. Gambe"></label>
       <h2 class="section-title">Esercizi</h2>
       <div id="voci">${voci.map(cardVoce)}</div>
-      <button type="button" class="btn block" id="btn-add" style="margin-top:4px">+ Aggiungi esercizio</button>
+      <button type="button" class="btn block" id="btn-add" style="margin-top:10px">+ Aggiungi esercizio</button>
       <div class="stack" style="margin-top:20px">
         ${originale && g.modificato ? html`<button type="button" class="btn block ghost" id="btn-ripristina">Ripristina la versione del coach</button>` : ''}
-        <button type="button" class="btn block ghost rosso" id="btn-elimina">Elimina questo giorno</button>
+        ${nuovo ? '' : html`<button type="button" class="btn block ghost rosso" id="btn-elimina">Elimina questo giorno</button>`}
       </div>
       <p class="muted small" style="margin:14px 4px 0">Le modifiche restano su questo dispositivo e vengono incluse nel backup. Quando arriva una scheda nuova, parte pulita.</p>
     `.toString();
     window.scrollTo(0, y);
 
-    el.querySelector('#btn-annulla').onclick = () => indietro(`/giorno/${s.id}/${g.id}`);
+    el.querySelector('#btn-annulla').onclick = async () => {
+      if (foto() !== inizio) {
+        const ok = await conferma({ titolo: 'Uscire senza salvare?', testo: 'Le modifiche a questo giorno andranno perse.', ok: 'Esci senza salvare', annulla: 'Continua a modificare', pericoloso: true });
+        if (!ok) return;
+      }
+      indietro(nuovo ? '/allenamento' : `/giorno/${s.id}/${g.id}`);
+    };
     el.querySelector('#in-nome').oninput = (ev) => { nome = ev.target.value; };
     el.querySelector('#btn-salva').onclick = salva;
     el.querySelector('#btn-add').onclick = aggiungiEsercizio;
@@ -90,7 +100,8 @@ export function renderModifica(el, params) {
       toast('Giorno ripristinato');
       vai(`/giorno/${s.id}/${g.id}`, { sostituisci: true });
     };
-    el.querySelector('#btn-elimina').onclick = async () => {
+    const elimina = el.querySelector('#btn-elimina');
+    if (elimina) elimina.onclick = async () => {
       const ok = await conferma({ titolo: `Eliminare "${nome}"?`, testo: originale ? 'Il giorno sparisce dalla scheda. Potrai recuperarlo con "Ripristina scheda del coach".' : 'Il giorno verrà eliminato.', ok: 'Elimina', pericoloso: true });
       if (!ok) return;
       rimuoviGiorno(s.id, g.id);
@@ -113,9 +124,9 @@ export function renderModifica(el, params) {
       switch (b.dataset.az) {
         case 'su': if (i > 0) { [voci[i - 1], voci[i]] = [voci[i], voci[i - 1]]; disegna(); } break;
         case 'giu': if (i < voci.length - 1) { [voci[i + 1], voci[i]] = [voci[i], voci[i + 1]]; disegna(); } break;
-        case 'rimuovi': voci.splice(i, 1); disegna(); break;
+        case 'rimuovi': togli(voci, i, `${(esercizio(voci[i].ex) || { nome: 'Esercizio' }).nome} rimosso`); break;
         case 'aggiungi-set': { const ult = voci[i].serie[voci[i].serie.length - 1]; voci[i].serie.push({ reps: ult ? ult.reps : '10', nota: '' }); disegna(); break; }
-        case 'rimuovi-set': if (voci[i].serie.length > 1) { voci[i].serie.splice(j, 1); disegna(); } else toast('Serve almeno una serie'); break;
+        case 'rimuovi-set': if (voci[i].serie.length > 1) togli(voci[i].serie, j, 'Serie tolta'); else toast('Serve almeno una serie'); break;
         case 'avv': voci[i].avvicinamento = !voci[i].avvicinamento; disegna(); break;
         case 'ss': voci[i].superset = b.dataset.v; disegna(); break;
         default: break;
@@ -123,30 +134,20 @@ export function renderModifica(el, params) {
     };
   }
 
+  // Toglie subito, con qualche secondo per ripensarci
+  function togli(lista, k, messaggio) {
+    const [x] = lista.splice(k, 1);
+    disegna();
+    toastAnnulla(messaggio, () => { lista.splice(k, 0, x); disegna(); });
+  }
+
   function aggiungiEsercizio() {
-    const gruppi = {};
-    for (const e of tuttiEsercizi()) (gruppi[e.gruppo || 'Altro'] ||= []).push(e);
-    const corpo = `
-      <input class="input" id="cerca-ex" type="search" placeholder="Cerca esercizio" autocomplete="off" style="margin-bottom:12px">
-      <div class="lista-ex">
-        ${Object.keys(gruppi).sort().map((gr) => `<div class="lista-gruppo">${esc(gr)}</div>${gruppi[gr].sort((a, b) => a.nome.localeCompare(b.nome)).map((e) => `<button type="button" class="scelta" data-ex-id="${esc(e.id)}" data-nome="${esc(e.nome.toLowerCase())}">${esc(e.nome)}</button>`).join('')}`).join('')}
-      </div>`;
-    const chiudi = mostraFoglio({ titolo: 'Aggiungi esercizio', corpoHtml: corpo, chiudiTesto: 'Chiudi' });
-    const foglio = document.querySelector('.sheet');
-    foglio.classList.add('sheet-alta');
-    const cerca = foglio.querySelector('#cerca-ex');
-    cerca.oninput = () => {
-      const q = cerca.value.trim().toLowerCase();
-      foglio.querySelectorAll('[data-ex-id]').forEach((b) => { b.hidden = q && !b.dataset.nome.includes(q); });
-      foglio.querySelectorAll('.lista-gruppo').forEach((x) => { x.hidden = !!q; });
-    };
-    foglio.querySelectorAll('[data-ex-id]').forEach((b) => {
-      b.onclick = () => {
-        chiudi();
-        voci.push({ ex: b.dataset.exId, serie: [{ reps: '10', nota: '' }, { reps: '10', nota: '' }, { reps: '10', nota: '' }], nota: '', superset: '', avvicinamento: false });
+    scegliEsercizio({
+      onScelta: (id) => {
+        voci.push({ ex: id, serie: [{ reps: '10', nota: '' }, { reps: '10', nota: '' }, { reps: '10', nota: '' }], nota: '', superset: '', avvicinamento: false });
         disegna();
         setTimeout(() => { const c = el.querySelectorAll('.ed-card'); c[c.length - 1]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
-      };
+      },
     });
   }
 
@@ -161,10 +162,12 @@ export function renderModifica(el, params) {
       if (v.avvicinamento) out.avvicinamento = true;
       return out;
     });
-    salvaGiorno(s.id, g.id, { nome: nome.trim(), esercizi });
+    const id = nuovo ? aggiungiGiorno(s.id, nome.trim(), esercizi) : g.id;
+    if (!nuovo) salvaGiorno(s.id, id, { nome: nome.trim(), esercizi });
     toast('Giorno salvato');
-    vai(`/giorno/${s.id}/${g.id}`, { sostituisci: true });
+    vai(`/giorno/${s.id}/${id}`, { sostituisci: true });
   }
 
   disegna();
+  return chiudiToastAzione;
 }

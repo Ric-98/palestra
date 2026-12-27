@@ -4,14 +4,14 @@ import { impostazioni } from './store.js';
 import { fase } from './progressione.js';
 import { nomeEsercizio } from './dati.js';
 
-const num = (x) => Number(String(x ?? '').replace(',', '.'));
+const { num } = A;
 
 // ---- Costanza ----
 export function obiettivoSettimana() { return Number(impostazioni().obiettivoSettimana) || 4; }
 
 // Settimane consecutive con l'obiettivo centrato. La settimana in corso conta solo se è già
 // centrata: finché è aperta non rompe la serie.
-export function settimaneDiFila(lista = A.tutti()) {
+export function settimaneDiFila(lista = A.tutti(), al = new Date()) {
   const ob = obiettivoSettimana();
   const conta = new Map();
   for (const a of lista) {
@@ -19,7 +19,7 @@ export function settimaneDiFila(lista = A.tutti()) {
     conta.set(k, (conta.get(k) || 0) + 1);
   }
   const giorno = 7 * 86400000;
-  let k = A.inizioSettimana().getTime();
+  let k = A.inizioSettimana(al).getTime();
   let n = 0;
   if ((conta.get(k) || 0) >= ob) n++;
   for (k -= giorno; (conta.get(k) || 0) >= ob; k -= giorno) n++;
@@ -87,20 +87,19 @@ function costruisci(g, valore, dove, anno = '') {
   const prossima = g.soglie.find((s) => valore < s);
   return {
     id: g.id, nome: g.nome.replace('{anno}', anno), valore, presi,
-    prossimo: prossima ? { testo: g.testo(prossima), progresso: Math.max(0, Math.min(1, valore / prossima)), manca: prossima - valore } : null,
+    prossimo: prossima ? { soglia: prossima, testo: g.testo(prossima), progresso: Math.max(0, Math.min(1, valore / prossima)), manca: prossima - valore } : null,
   };
 }
 
 // Per ogni gruppo: i traguardi presi (con dove) e il prossimo, con quanto manca
-export function traguardi(extra = null) {
-  const lista = extra ? [extra, ...A.tutti().filter((a) => a.id !== extra.id)] : A.tutti();
+export function traguardi(lista = A.tutti(), al = new Date()) {
   const crono = dalPrimo(lista);
   let volume = 0, kgMax = 0;
   for (const a of crono) {
     volume += A.statistiche(a).volume;
     for (const e of a.esercizi || []) for (const s of e.serie || []) if (s.fatto && s.tipo !== 'W') kgMax = Math.max(kgMax, num(s.kg) || 0);
   }
-  const anno = new Date().getFullYear();
+  const anno = al.getFullYear();
   const cronoAnno = crono.filter((a) => new Date(a.inizio).getFullYear() === anno);
   const volAnno = cronoAnno.reduce((m, a) => m + A.statistiche(a).volume, 0);
   const [gAll, gTon, gFila, gKg] = GRUPPI;
@@ -110,22 +109,24 @@ export function traguardi(extra = null) {
     costruisci(yTon, Math.floor(volAnno / 1000), (s) => sogliaVolume(cronoAnno, s), anno),
     costruisci(gAll, crono.length, (s) => nEsimo(crono, s)),
     costruisci(gTon, Math.floor(volume / 1000), (s) => sogliaVolume(crono, s)),
-    costruisci(gFila, settimaneDiFila(lista), (s) => settimanaFila(crono, s)),
+    costruisci(gFila, settimaneDiFila(lista, al), (s) => settimanaFila(crono, s)),
     costruisci(gKg, kgMax, (s) => primoCarico(crono, s)),
   ];
 }
 const idPresi = (t) => new Set(t.flatMap((g) => g.presi.map((p) => p.id)));
 
 // ---- Pagella ----
-// Confronta l'allenamento con la volta precedente di ogni esercizio.
+// Confronta un allenamento salvato con la volta precedente di ogni esercizio. Guarda solo a
+// quello che c'era prima, quindi si può rileggere anche mesi dopo e dice le stesse cose.
 export function pagella(w) {
-  const f = fase();
+  const f = w.fase || fase();
+  const al = new Date(w.inizio);
   let progressione = 0, tenuti = 0, totali = 0, record = 0;
   for (const e of w.esercizi || []) {
     const fatte = (e.serie || []).filter((s) => s.fatto && s.tipo !== 'W' && num(s.reps) > 0);
     record += fatte.filter((s) => s.pr).length;
     if (!fatte.length) continue;
-    const prev = A.precedente(e.exId, w.id);
+    const prev = A.precedente(e.exId, w.id, w.inizio);
     if (!prev) continue;
     const prima = prev.serie.filter((s) => (s.tipo || 'N') !== 'W' && num(s.reps) > 0);
     if (!prima.length) continue;
@@ -138,14 +139,17 @@ export function pagella(w) {
   }
   // volume rispetto all'ultima volta dello stesso giorno della scheda
   let volumePerc = null;
-  const vol = A.statistiche({ ...w, fine: w.fine || new Date().toISOString() }).volume;
+  const st = A.statistiche(w);
+  const vol = st.volume;
   if (w.giornoId) {
-    const ultimo = A.tutti().find((a) => a.id !== w.id && a.giornoId === w.giornoId);
+    const ultimo = A.tutti().find((a) => a.id !== w.id && a.giornoId === w.giornoId && new Date(a.inizio) < al);
     if (ultimo) { const v = A.statistiche(ultimo).volume; if (v) volumePerc = Math.round(((vol - v) / v) * 100); }
   }
   // traguardi sbloccati da questo allenamento
-  const prima = idPresi(traguardi());
-  const dopo = traguardi({ ...w, fine: w.fine || new Date().toISOString(), esercizi: (w.esercizi || []).map((e) => ({ ...e, serie: (e.serie || []).filter((s) => s.fatto) })) });
-  const nuovi = dopo.flatMap((g) => g.presi).filter((p) => !prima.has(p.id));
-  return { fase: f, progressione, tenuti, totali, record, volume: vol, volumePerc, nuovi };
+  const vecchi = A.tutti().filter((a) => a.id !== w.id && new Date(a.inizio) < al);
+  const prima = idPresi(traguardi(vecchi, al));
+  const nuovi = traguardi([w, ...vecchi], al).flatMap((g) => g.presi).filter((p) => !prima.has(p.id));
+  // quota di serie fatte su quelle previste (le non spuntate non si salvano, resta il numero)
+  const completate = st.serie / (st.serie + (w.serieSaltate || 0) || 1);
+  return { fase: f, progressione, tenuti, totali, record, volumePerc, nuovi, completate };
 }

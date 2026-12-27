@@ -1,19 +1,24 @@
 // Registro allenamento in corso (stile Hevy "Log Workout").
-import { html, raw, esc, icone, toast, conferma, chiediTesto, mostraFoglio } from '../ui.js';
+import { html, raw, esc, icone, conta, toast, toastAnnulla, chiudiToastAzione, conferma, mostraFoglio, isIOS } from '../ui.js';
 import { vai } from '../router.js';
 import * as C from '../corrente.js';
 import * as A from '../allenamenti.js';
-import { tuttiEsercizi, schedaAttiva } from '../dati.js';
+import { schedaAttiva } from '../dati.js';
+import { store, impostazioni } from '../store.js';
 import * as T from '../timer.js';
 import { bloccaAutoAggiornamento } from '../app.js';
 import * as P from '../progressione.js';
-import * as G from '../traguardi.js';
 import { inviaPiano } from '../sync.js';
+import { scegliEsercizio } from './scegli.js';
+import { segnaAppenaFinito } from './storico.js';
 
 let w = null;
 let prevCache = {};
-let recCache = {};
+let recBase = {}; // record prima di questo allenamento, per esercizio
 let coachCache = {}; // consiglio del coach per esercizio (calcolato all'apertura)
+let frasiUsate = new Set(); // la stessa frase del coach non si ripete nello stesso allenamento
+let rpeRapido = null; // { i, j }: serie appena spuntata che aspetta il voto RPE
+let senzaKg = new WeakSet(); // serie avvisate che mancano i kg: al secondo tocco si accettano
 let primoDisegno = false; // le frasi del coach entrano animate solo alla prima apertura
 let orologio = null;
 let salvaTimer = null;
@@ -21,12 +26,8 @@ let el = null;
 let chiuso = false; // true dopo Termina/Annulla: la pagina non deve più salvare lo stato
 
 const RIPOSI = [0, 60, 90, 120, 150, 180, 240, 300];
-// Timer: di base un pallino; toccandolo si apre la barra intera, che si richiude da sola dopo
-// qualche secondo o toccando un altro punto dello schermo. Ogni nuovo riposo riparte dal pallino.
-const CHIUDI_DOPO_MS = 5000;
-let timerAperto = false;
-let chiudiTimerDopo = null;
 const RPE = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
+const RPE_RAPIDI = [7, 7.5, 8, 8.5, 9, 9.5, 10]; // sotto il 7 si usa il foglio completo
 
 function salva() {
   clearTimeout(salvaTimer);
@@ -35,11 +36,12 @@ function salva() {
 function salvaSubito() { clearTimeout(salvaTimer); C.salvaInCorso(w); }
 
 function calcolaCache() {
+  const primaDi = w.modifica ? w.inizio : null; // un allenamento vecchio si confronta solo con quelli prima
   for (const e of w.esercizi) {
-    if (!(e.exId in prevCache)) prevCache[e.exId] = A.precedente(e.exId, w.id);
-    if (!(e.exId in recCache)) recCache[e.exId] = A.record(e.exId, w.id);
+    if (!(e.exId in prevCache)) prevCache[e.exId] = A.precedente(e.exId, w.id, primaDi);
+    if (!(e.exId in recBase)) recBase[e.exId] = A.record(e.exId, w.id, primaDi);
     if (!w.modifica && !(e.exId in coachCache)) {
-      try { coachCache[e.exId] = P.consiglio(e, w.id); } catch (err) { console.warn('coach', err); coachCache[e.exId] = null; }
+      try { coachCache[e.exId] = P.consiglio(e, w.id, frasiUsate); } catch (err) { console.warn('coach', err); coachCache[e.exId] = null; }
     }
   }
 }
@@ -52,19 +54,19 @@ function suggerito(e, j) {
 }
 
 function fmtRiposo(sec) {
-  if (!sec) return 'Off';
+  if (!sec) return 'no';
   const m = Math.floor(sec / 60), s = sec % 60;
-  return `${m}min ${s}s`;
+  return s ? `${m}min ${s}s` : `${m}min`;
 }
-function testoSet(s) {
+function testoSerie(s) {
   if (!s) return '—';
   const kg = s.kg === null || s.kg === '' || s.kg === undefined ? null : A.formattaKg(s.kg);
   if (kg === null) return `${s.reps} reps`;
-  return `${kg}kg × ${s.reps}`;
+  return `${kg} × ${s.reps}`;
 }
 // Cella "Precedente": kg × reps e, sotto in piccolo, l'RPE di quella volta
 function cellaPrev(s) {
-  return html`<span class="prev-set">${testoSet(s)}</span>${s && s.rpe ? html`<span class="prev-rpe">RPE ${String(s.rpe).replace('.', ',')}</span>` : ''}`;
+  return html`<span class="prev-set">${testoSerie(s)}</span>${s && s.rpe ? html`<span class="prev-rpe">RPE ${A.conVirgola(s.rpe)}</span>` : ''}`;
 }
 function numeroSet(e, j) {
   if (e.serie[j].tipo === 'W') return 'W';
@@ -82,6 +84,22 @@ function primoDiSuperset(i) {
   const e = w.esercizi[i], n = w.esercizi[i + 1];
   return !!(e.superset && n && n.superset === e.superset);
 }
+// Esercizi di fila con la stessa lettera: una superserie, in un unico riquadro
+function gruppi() {
+  const out = [];
+  w.esercizi.forEach((e, i) => {
+    const g = out[out.length - 1];
+    if (g && e.superset && w.esercizi[g.da].superset === e.superset) g.a = i;
+    else out.push({ da: i, a: i });
+  });
+  return out;
+}
+const gruppoDi = (i) => gruppi().find((g) => i >= g.da && i <= g.a);
+// "A1", "A2" dentro una superserie, altrimenti niente
+function sigla(i) {
+  const g = gruppoDi(i);
+  return g.a > g.da ? `${w.esercizi[i].superset}${i - g.da + 1}` : '';
+}
 
 function rigaSet(e, i, j) {
   const s = e.serie[j];
@@ -93,12 +111,21 @@ function rigaSet(e, i, j) {
     <div class="set-row ${s.fatto ? 'done' : ''}" data-set="${j}">
       <button type="button" class="set-num ${s.tipo === 'W' ? 'w' : ''}" data-azione="tipo" data-ex="${i}" data-set="${j}">${numeroSet(e, j)}</button>
       ${prev && !s.fatto ? html`<button type="button" class="set-prev" data-azione="usa-prev" data-ex="${i}" data-set="${j}" title="Usa questi valori">${cellaPrev(prev)}</button>` : html`<span class="set-prev">${cellaPrev(prev)}</span>`}
-      <input class="set-in" type="text" inputmode="decimal" autocomplete="off" data-campo="kg" data-ex="${i}" data-set="${j}" value="${s.kg ?? ''}" placeholder="${kgPh}">
+      <input class="set-in" type="text" inputmode="decimal" autocomplete="off" data-campo="kg" data-ex="${i}" data-set="${j}" value="${A.conVirgola(s.kg)}" placeholder="${kgPh}">
       <input class="set-in" type="text" inputmode="numeric" autocomplete="off" data-campo="reps" data-ex="${i}" data-set="${j}" value="${s.reps ?? ''}" placeholder="${repsPh}">
-      <button type="button" class="set-rpe ${s.rpe ? 'on' : ''}" data-azione="rpe" data-ex="${i}" data-set="${j}">${s.rpe ? s.rpe : raw(icone.rpe)}</button>
+      <button type="button" class="set-rpe ${s.rpe ? 'on' : ''}" data-azione="rpe" data-ex="${i}" data-set="${j}">${s.rpe ? A.conVirgola(s.rpe) : raw(icone.rpe)}</button>
       <button type="button" class="set-check ${s.fatto ? 'on' : ''}" data-azione="check" data-ex="${i}" data-set="${j}" aria-label="Completato">${s.pr ? raw(icone.trofeo) : raw(icone.check)}</button>
     </div>
-    ${s.notaSet ? html`<div class="set-nota">${s.notaSet}</div>` : ''}`;
+    ${s.notaSet ? html`<div class="set-nota">${s.notaSet}</div>` : ''}
+    ${rpeRapido && rpeRapido.i === i && rpeRapido.j === j ? html`<div class="rpe-rapido"><span>RPE</span>${RPE_RAPIDI.map((r) => html`<button type="button" data-azione="rpe-voto" data-ex="${i}" data-set="${j}" data-voto="${r}">${A.conVirgola(r)}</button>`)}</div>` : ''}`;
+}
+
+// Tre note diverse: quella del coach (dalla scheda), quella fissa dell'esercizio, quella di oggi
+function rigaNote(e) {
+  const fissa = w.modifica ? '' : C.prefEsercizio(e.exId).nota;
+  const note = [['Coach', e.notaCoach], ['Fissa', fissa], [w.modifica ? 'Nota' : 'Oggi', e.nota]].filter(([, t]) => t);
+  if (!note.length) return '';
+  return html`<div class="ex-note">${note.map(([chi, t]) => html`<p><span>${chi}</span>${t}</p>`)}</div>`;
 }
 
 function rigaCoach(e, i) {
@@ -115,21 +142,30 @@ function cardEsercizio(i) {
   return html`
     <section class="ex-card" data-ex="${i}" id="ex-${i}">
       <div class="ex-head">
-        <div class="ex-name">${e.nome}${e.superset ? html` <span class="tag-ss">Superserie ${e.superset}</span>` : ''}</div>
+        <div class="ex-name">${sigla(i) ? html`<span class="tag-ss">${sigla(i)}</span> ` : ''}${e.nome}</div>
         <button type="button" class="icon-btn small" data-azione="menu-ex" data-ex="${i}" aria-label="Opzioni esercizio">${raw(icone.punti)}</button>
       </div>
       <div class="ex-tools">
-        <button type="button" class="pill" data-azione="riposo" data-ex="${i}">${raw(icone.timer)} Riposo: ${fmtRiposo(e.riposo)}</button>
+        ${primoDiSuperset(i) ? '' : html`<button type="button" class="pill" data-azione="riposo" data-ex="${i}">${raw(icone.timer)} Riposo: ${fmtRiposo(e.riposo)}</button>`}
         <button type="button" class="pill" data-azione="nota" data-ex="${i}">${raw(icone.nota)} Nota</button>
       </div>
-      ${e.nota ? html`<div class="ex-note">${e.nota}</div>` : ''}
+      ${rigaNote(e)}
       ${rigaCoach(e, i)}
       <div class="set-table">
-        <div class="set-row head"><span>Set</span><span>Precedente</span><span>Kg</span><span>Reps</span><span>RPE</span><span>${raw(icone.check)}</span></div>
+        <div class="set-row head"><span>N.</span><span>Precedente</span><span>Kg</span><span>Reps</span><span>RPE</span><span>${raw(icone.check)}</span></div>
         ${e.serie.map((_, j) => rigaSet(e, i, j))}
       </div>
-      <button type="button" class="btn block small" data-azione="add-set" data-ex="${i}">+ Aggiungi set</button>
+      <button type="button" class="btn block small" data-azione="add-set" data-ex="${i}">+ Aggiungi serie</button>
     </section>`;
+}
+
+function listaEsercizi() {
+  return gruppi().map((g) => {
+    const carte = [];
+    for (let i = g.da; i <= g.a; i++) carte.push(cardEsercizio(i));
+    if (g.a === g.da) return carte[0];
+    return html`<div class="ss-gruppo"><p class="ss-testa"><strong>Superserie ${w.esercizi[g.da].superset}</strong> riposo solo dopo ${sigla(g.a)}</p>${carte}</div>`;
+  });
 }
 
 function layout() {
@@ -138,27 +174,26 @@ function layout() {
       <div class="allena-top">
         <button type="button" class="icon-btn" id="btn-min" aria-label="Riduci">${raw(icone.giu)}</button>
         <div class="allena-title">${w.modifica ? 'Modifica · ' : ''}${w.titolo}</div>
+        <span class="timer-testa" id="timer-testa" hidden></span>
         <button type="button" class="btn primary small" id="btn-fine">${w.modifica ? 'Salva' : 'Termina'}</button>
       </div>
-      <button type="button" class="timer-pallino" id="timer-pallino" data-azione="t-apri" aria-label="Apri il timer di riposo" hidden>
+    </header>
+    <div class="allena-piede">
+      <div class="timer-riga" id="timer-riga" hidden>
         <span class="tp-torta" aria-hidden="true"></span>
-        <span class="tp-tempo" id="tp-tempo">0:00</span>
-      </button>
-      <div class="timer-bar" id="timer-bar" hidden>
-        <div class="timer-progress"><div class="timer-progress-fill" id="timer-fill"></div></div>
-        <button type="button" class="timer-btn" data-azione="t-meno">-15</button>
-        <button type="button" class="timer-time" id="timer-time" data-azione="t-chiudi" aria-label="Riduci il timer">0:00</button>
+        <span class="timer-testo"><strong id="timer-time">0:00</strong><span id="timer-sotto">riposo</span></span>
+        <button type="button" class="timer-btn" data-azione="t-meno">−15</button>
         <button type="button" class="timer-btn" data-azione="t-piu">+15</button>
         <button type="button" class="timer-btn salta" data-azione="t-salta">Salta</button>
       </div>
-    </header>
-    <div class="allena-stats allena-piede">
-      <div><span>Durata</span><strong id="st-durata">0:00</strong></div>
-      <div><span>Volume</span><strong id="st-volume">0 kg</strong></div>
-      <div><span>Serie</span><strong id="st-serie">0</strong></div>
-      ${w.modifica ? '' : html`<div><span>Fine</span><strong id="st-fine">—</strong></div>`}
+      <div class="allena-stats">
+        <div><span>Durata</span><strong id="st-durata">0:00</strong></div>
+        <div><span>Volume</span><strong id="st-volume">0 kg</strong></div>
+        <div><span>Serie</span><strong id="st-serie">0</strong></div>
+        ${w.modifica ? '' : html`<div><span>Fine</span><strong id="st-fine">—</strong></div>`}
+      </div>
     </div>
-    <div id="esercizi">${w.esercizi.map((_, i) => cardEsercizio(i))}</div>
+    <div id="esercizi">${listaEsercizi()}</div>
     <div class="stack" style="margin-top:16px">
       <button type="button" class="btn block" id="btn-add-ex">+ Aggiungi esercizio</button>
       <button type="button" class="btn block ghost rosso" id="btn-annulla">${w.modifica ? 'Annulla modifiche' : 'Annulla allenamento'}</button>
@@ -202,46 +237,40 @@ function aggiornaDurata() {
   d.textContent = A.formattaOrologio((fine - new Date(w.inizio)) / 1000);
   aggiornaManca();
 }
+// Il riposo sta nella barra in basso, a portata di pollice. Con la tastiera aperta la barra si
+// nasconde e il tempo passa in alto, accanto al titolo.
 function aggiornaTimer() {
-  const bar = el.querySelector('#timer-bar');
-  const pallino = el.querySelector('#timer-pallino');
-  if (!bar || !pallino) return;
+  const riga = el.querySelector('#timer-riga');
+  if (!riga) return;
+  const testa = el.querySelector('#timer-testa');
   const t = T.letto();
-  bar.hidden = !t.attivo || !timerAperto;
-  pallino.hidden = !t.attivo || timerAperto;
+  riga.hidden = !t.attivo;
+  testa.hidden = !t.attivo;
   if (!t.attivo) return;
-  const oltre = t.restante < 0;
+  const oltre = t.restante <= 0;
   const testo = oltre ? '+' + A.formattaOrologio(-t.restante) : A.formattaOrologio(t.restante);
   const perc = oltre ? 100 : t.durata ? Math.max(0, Math.min(100, (t.restante / t.durata) * 100)) : 0;
-  const tempo = el.querySelector('#timer-time');
-  tempo.textContent = testo;
-  tempo.classList.toggle('over', oltre);
+  el.querySelector('#timer-time').textContent = testo;
+  testa.textContent = testo;
+  el.querySelector('#timer-sotto').textContent = oltre ? 'riposo finito' : `di ${A.formattaOrologio(t.durata)}`;
+  riga.style.setProperty('--resto', perc + '%');
+  riga.classList.toggle('over', oltre);
+  el.querySelector('[data-azione="t-meno"]').hidden = oltre; // a riposo finito non c'è più niente da togliere o aggiungere
+  el.querySelector('[data-azione="t-piu"]').hidden = oltre;
   el.querySelector('[data-azione="t-salta"]').textContent = oltre ? 'Ok' : 'Salta';
-  el.querySelector('#timer-fill').style.width = perc + '%';
-  el.querySelector('#tp-tempo').textContent = testo;
-  pallino.style.setProperty('--resto', perc + '%');
-  pallino.classList.toggle('over', oltre);
-}
-function apriTimer(aperto) {
-  timerAperto = aperto;
-  clearTimeout(chiudiTimerDopo);
-  if (aperto) chiudiTimerDopo = setTimeout(() => apriTimer(false), CHIUDI_DOPO_MS);
-  aggiornaTimer();
-}
-// Tocco fuori dalla barra aperta: torna pallino (il tocco fa comunque la sua azione)
-function toccoFuori(ev) {
-  if (!timerAperto) return;
-  const bar = el && el.querySelector('#timer-bar');
-  if (bar && bar.contains(ev.target)) { apriTimer(true); return; } // usarla tiene la barra aperta
-  apriTimer(false);
 }
 // Ridisegnare cambia il DOM sotto il dito: si chiude la tastiera se il campo attivo sta lì dentro
 // e si rimette la pagina dov'era, altrimenti su iPhone lo schermo salta.
-function fermaPagina(dentro, f) {
-  const y = window.scrollY;
+// ancora: selettore che deve restare fermo sullo schermo anche se sopra cambia l'altezza.
+function fermaPagina(dentro, f, ancora = null) {
+  let y = window.scrollY;
+  const alto = () => { const x = ancora && el.querySelector(ancora); return x ? x.getBoundingClientRect().top : null; };
+  const prima = alto();
   const att = document.activeElement;
   if (att && dentro && dentro.contains(att)) att.blur();
   f();
+  const dopo = alto();
+  if (prima !== null && dopo !== null) y = Math.max(0, window.scrollY + dopo - prima);
   window.scrollTo(0, y);
   requestAnimationFrame(() => { if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y); });
 }
@@ -254,20 +283,45 @@ function ridisegnaCard(i) {
     vecchio.replaceWith(tmp.firstElementChild);
   });
 }
-// Solo la riga del set (più la sua eventuale nota): il resto della scheda non si tocca
+// Solo la riga della serie (più nota e voto RPE sotto): il resto della scheda non si tocca
 function ridisegnaRiga(i, j) {
   const riga = el.querySelector(`#ex-${i} .set-row[data-set="${j}"]`);
   if (!riga) { ridisegnaCard(i); return; }
   fermaPagina(riga, () => {
+    el.querySelectorAll('.rpe-rapido').forEach((x) => x.remove()); // uno solo alla volta
     const dopo = riga.nextElementSibling;
     if (dopo && dopo.classList.contains('set-nota')) dopo.remove();
     riga.insertAdjacentHTML('afterend', rigaSet(w.esercizi[i], i, j).toString());
     riga.remove();
-  });
+  }, `#ex-${i} .set-row[data-set="${j}"]`);
 }
 function ridisegnaTutto() {
-  el.querySelector('#esercizi').innerHTML = w.esercizi.map((_, i) => cardEsercizio(i)).join('');
+  rpeRapido = null; // le posizioni sono cambiate
+  el.querySelector('#esercizi').innerHTML = listaEsercizi().join('');
   aggiornaStats();
+}
+
+// Record: si ricalcolano da capo a ogni cambiamento, dallo storico più le serie spuntate oggi.
+// Così un numero sbagliato e poi corretto non lascia il record falsato.
+function ricalcolaRecord(exId) {
+  const rec = { ...(recBase[exId] || { kgMax: 0, rmMax: 0 }) };
+  w.esercizi.forEach((e, i) => {
+    if (e.exId !== exId) return;
+    e.serie.forEach((s, j) => {
+      const prima = !!s.pr;
+      s.pr = false;
+      const kg = A.num(s.kg), reps = A.num(s.reps);
+      if (s.fatto && s.tipo !== 'W' && kg > 0 && reps > 0) {
+        const rm = A.oneRm(kg, reps);
+        if (rec.kgMax > 0 && (kg > rec.kgMax + 0.001 || rm > rec.rmMax + 0.001)) s.pr = true;
+        rec.kgMax = Math.max(rec.kgMax, kg); rec.rmMax = Math.max(rec.rmMax, rm);
+      }
+      if (s.pr !== prima) {
+        const b = el.querySelector(`#ex-${i} .set-row[data-set="${j}"] .set-check`);
+        if (b) b.innerHTML = s.pr ? icone.trofeo : icone.check;
+      }
+    });
+  });
 }
 
 // Ferma il riposo; se era già scaduto, il tempo in più va nei "riposi sforati"
@@ -282,52 +336,88 @@ function usaPrecedente(i, j) {
   if (s.fatto) return;
   const prev = A.setPrecedente(prevCache[e.exId], s.tipo, indiceNelTipo(e, j));
   if (!prev) return;
-  if (prev.kg !== null && prev.kg !== undefined) s.kg = String(A.formattaKg(prev.kg)).replace(',', '.');
+  if (prev.kg !== null && prev.kg !== undefined) s.kg = A.formattaKg(prev.kg);
   if (prev.reps) s.reps = String(prev.reps);
-  if (prev.rpe) s.rpe = Number(prev.rpe);
+  // l'RPE no: quello di oggi si dà a serie fatta
   salva(); ridisegnaRiga(i, j);
 }
 
-function spunta(i, j) {
+const campo = (i, j, nome) => el.querySelector(`#ex-${i} .set-row[data-set="${j}"] [data-campo="${nome}"]`);
+const vuoto = (x) => x === '' || x === null || x === undefined;
+
+// Un peso molto sopra il massimo mai fatto è quasi sempre un errore di battitura
+function kgStrani(exId, kg) {
+  const max = (recBase[exId] || {}).kgMax || 0;
+  return max > 0 ? kg > max * 1.5 && kg - max >= 10 : kg > 500;
+}
+// Esercizio a corpo libero: l'ultima volta, o oggi, è stato fatto senza kg
+function corpoLibero(e) {
+  const prev = prevCache[e.exId];
+  if (prev && prev.serie.every((s) => !A.num(s.kg))) return true;
+  return e.serie.some((s) => s.fatto && !A.num(s.kg));
+}
+
+async function spunta(i, j) {
   const e = w.esercizi[i], s = e.serie[j];
   T.sbloccaAudio();
   if (s.fatto) {
     s.fatto = false; s.pr = false;
-    chiudiRiposo(); // spunta tolta per sbaglio: il riposo si ferma
+    rpeRapido = null;
+    if (!w.modifica) chiudiRiposo(); // spunta tolta per sbaglio: il riposo si ferma
+    ricalcolaRecord(e.exId);
     salva(); ridisegnaRiga(i, j); aggiornaStats();
     return;
   }
-  chiudiRiposo();
   const prev = A.setPrecedente(prevCache[e.exId], s.tipo, indiceNelTipo(e, j));
   const sug = suggerito(e, j); // i valori grigi nei campi sono quelli del coach: spuntando valgono quelli
-  if (s.kg === '' || s.kg === null || s.kg === undefined) {
-    if (sug) s.kg = String(sug.kg);
-    else if (prev && prev.kg !== null && prev.kg !== undefined) s.kg = String(A.formattaKg(prev.kg)).replace(',', '.');
+  let kgT = String(s.kg ?? ''), repsT = String(s.reps ?? '');
+  if (!kgT) kgT = sug ? A.formattaKg(sug.kg) : prev && !vuoto(prev.kg) ? A.formattaKg(prev.kg) : '';
+  if (!repsT) repsT = sug ? String(sug.reps) : prev && prev.reps ? String(prev.reps) : String(parseInt(s.target, 10) || '');
+  // Prima si controlla, poi si tocca il timer: un errore non deve fermare il riposo
+  if (!kgT && !corpoLibero(e) && !senzaKg.has(s)) {
+    senzaKg.add(s);
+    toast('Mancano i kg. Se è a corpo libero, tocca di nuovo la spunta.', 3800);
+    campo(i, j, 'kg').focus();
+    return;
   }
-  if (!s.reps) {
-    if (sug) s.reps = String(sug.reps);
-    else if (prev && prev.reps) s.reps = String(prev.reps);
-    else { const t = parseInt(s.target, 10); if (t) s.reps = String(t); }
+  if (!(A.num(repsT) > 0)) { toast('Inserisci le reps'); campo(i, j, 'reps').focus(); return; }
+  const kg = A.num(kgT), reps = A.num(repsT);
+  if (kgStrani(e.exId, kg) || reps > 100) {
+    const max = (recBase[e.exId] || {}).kgMax;
+    const ok = await conferma({
+      titolo: `${kgT ? kgT + ' kg × ' : ''}${repsT} reps?`,
+      testo: max ? `Qui il tuo massimo è ${A.formattaKg(max)} kg. Confermi il numero?` : 'Il numero sembra molto alto. Confermi?',
+      ok: 'Sì, è giusto', annulla: 'Correggo',
+    });
+    if (!ok) { campo(i, j, reps > 100 ? 'reps' : 'kg')?.focus(); return; }
   }
-  if (!s.reps || !(Number(String(s.reps).replace(',', '.')) > 0)) { toast('Inserisci le ripetizioni'); return; }
+  if (!w.modifica) chiudiRiposo();
+  s.kg = kgT; s.reps = repsT;
   s.fatto = true;
-  s.pr = false;
-  const kg = Number(String(s.kg).replace(',', '.'));
-  const reps = Number(String(s.reps).replace(',', '.'));
-  if (s.tipo !== 'W' && kg > 0) {
-    const rec = recCache[e.exId] || { kgMax: 0, rmMax: 0 };
-    const rm = A.oneRm(kg, reps);
-    if ((rec.kgMax > 0 || rec.rmMax > 0) && (kg > rec.kgMax + 0.001 || rm > rec.rmMax + 0.001)) s.pr = true;
-    rec.kgMax = Math.max(rec.kgMax, kg); rec.rmMax = Math.max(rec.rmMax, rm);
-    recCache[e.exId] = rec;
-  }
+  ricalcolaRecord(e.exId);
+  rpeRapido = !w.modifica && !s.rpe && s.tipo !== 'W' ? { i, j } : null;
   salva();
   // Dopo l'ultima serie dell'ultimo esercizio (o quando non resta niente da fare) il riposo non serve
   const ultimaDelGiorno = i === w.esercizi.length - 1 && j === e.serie.length - 1;
   const tuttoFatto = w.esercizi.every((x) => x.serie.every((y) => y.fatto));
-  if (!w.modifica && e.riposo > 0 && !primoDiSuperset(i) && !ultimaDelGiorno && !tuttoFatto) { timerAperto = false; clearTimeout(chiudiTimerDopo); T.avviaRiposo(e.riposo); }
+  if (!w.modifica && e.riposo > 0 && !primoDiSuperset(i) && !ultimaDelGiorno && !tuttoFatto) { T.avviaRiposo(e.riposo); proponiTimerIphone(); }
   ridisegnaRiga(i, j); aggiornaStats();
   festeggiaSerie(i, j, prev);
+}
+// Una volta sola, al primo riposo: a schermo bloccato iOS può fermare il suono dell'app
+function proponiTimerIphone() {
+  if (!isIOS() || impostazioni().timerIphone || store.get('propostoComando', false)) return;
+  setTimeout(async () => {
+    if (chiuso || document.querySelector('.sheet')) return; // c'è già un foglio aperto: sarà per il prossimo riposo
+    store.set('propostoComando', true);
+    const nome = impostazioni().nomeComando || 'Riposo';
+    const ok = await conferma({
+      titolo: 'Il segnale a schermo bloccato',
+      testo: `Se blocchi il telefono, il suono di fine riposo può non partire. Se nell'app Comandi hai un comando «${nome}», l'app può avviare anche il timer dell'iPhone. Si accende e si prova dal Profilo; l'allenamento resta aperto.`,
+      ok: 'Vai al Profilo', annulla: 'No, va bene così',
+    });
+    if (ok) vai('/profilo');
+  }, 1200);
 }
 // Spunta a molla, riga che si riempie d'oro, confronto con la volta scorsa che sale
 function festeggiaSerie(i, j, prev) {
@@ -354,38 +444,74 @@ function sceltaLista({ titolo, voci, valore, griglia = false }) {
   return new Promise((resolve) => {
     const corpo = `<div class="scelte ${griglia ? 'griglia' : ''}">${voci.map((v) => `<button type="button" class="scelta ${v.valore === valore ? 'on' : ''} ${v.classe || ''}" data-v="${esc(String(v.valore))}">${esc(v.testo)}</button>`).join('')}</div>`;
     const chiudi = mostraFoglio({ titolo, corpoHtml: corpo, chiudiTesto: 'Annulla' });
-    document.querySelectorAll('.sheet .scelta').forEach((b) => {
+    chiudi.foglio.querySelectorAll('.scelta').forEach((b) => {
       b.onclick = () => { chiudi(); resolve(b.dataset.v); };
     });
-    document.querySelector('.sheet [data-annulla]').addEventListener('click', () => resolve(null));
+    chiudi.foglio.querySelector('[data-annulla]').addEventListener('click', () => resolve(null));
   });
 }
 
+// Sposta un esercizio di un posto; una superserie si muove tutta insieme e non si spezza
+function sposta(i, dir) {
+  const g = gruppoDi(i), k = i + dir;
+  if (k < 0 || k >= w.esercizi.length) return;
+  if (k >= g.da && k <= g.a) [w.esercizi[i], w.esercizi[k]] = [w.esercizi[k], w.esercizi[i]];
+  else {
+    const vicino = dir < 0 ? gruppoDi(g.da - 1) : gruppoDi(g.a + 1);
+    if (!vicino) return;
+    const [x, y] = dir < 0 ? [vicino, g] : [g, vicino];
+    w.esercizi.splice(x.da, y.a - x.da + 1, ...w.esercizi.slice(y.da, y.a + 1), ...w.esercizi.slice(x.da, x.a + 1));
+  }
+  salva(); ridisegnaTutto();
+}
 async function menuEsercizio(i) {
   const e = w.esercizi[i];
   const v = await sceltaLista({ titolo: e.nome, voci: [
     { valore: 'nota', testo: 'Nota esercizio' },
-    { valore: 'riposo', testo: 'Tempo di riposo' },
+    ...(primoDiSuperset(i) ? [] : [{ valore: 'riposo', testo: 'Tempo di riposo' }]),
     { valore: 'su', testo: 'Sposta su' },
     { valore: 'giu', testo: 'Sposta giù' },
     { valore: 'rimuovi', testo: 'Rimuovi esercizio', classe: 'rosso' },
   ] });
   if (v === 'nota') return notaEsercizio(i);
   if (v === 'riposo') return riposoEsercizio(i);
-  if (v === 'su' && i > 0) { [w.esercizi[i - 1], w.esercizi[i]] = [w.esercizi[i], w.esercizi[i - 1]]; salva(); ridisegnaTutto(); }
-  if (v === 'giu' && i < w.esercizi.length - 1) { [w.esercizi[i + 1], w.esercizi[i]] = [w.esercizi[i], w.esercizi[i + 1]]; salva(); ridisegnaTutto(); }
+  if (v === 'su') sposta(i, -1);
+  if (v === 'giu') sposta(i, 1);
   if (v === 'rimuovi') {
     const ok = await conferma({ titolo: 'Rimuovere ' + e.nome + '?', ok: 'Rimuovi', pericoloso: true });
     if (ok) { w.esercizi.splice(i, 1); salva(); ridisegnaTutto(); }
   }
 }
-async function notaEsercizio(i) {
+// Nota di oggi (resta in questo allenamento) e nota fissa (torna ogni volta). Un tocco le sposta.
+function notaEsercizio(i) {
   const e = w.esercizi[i];
-  const v = await chiediTesto({ titolo: 'Nota per ' + e.nome, valore: e.nota || '', placeholder: 'es. sedile al 4, presa larga' });
-  if (v === null) return;
-  e.nota = v;
-  C.salvaPrefEsercizio(e.exId, { nota: v });
-  salva(); ridisegnaCard(i);
+  const fissa = C.prefEsercizio(e.exId).nota || '';
+  const area = (id, valore, ph) => `<textarea class="input" id="${id}" rows="2" placeholder="${ph}">${esc(valore)}</textarea>`;
+  const chiudi = mostraFoglio({
+    titolo: 'Note · ' + e.nome,
+    corpoHtml: `
+      ${e.notaCoach ? `<p>Coach: ${esc(e.notaCoach)}</p>` : ''}
+      <label class="campo"><span class="li-sub">${w.modifica ? 'Nota di quel giorno' : 'Solo oggi'}</span>${area('n-oggi', e.nota || '', 'es. macchina occupata, spalla rigida')}</label>
+      ${w.modifica ? '' : `<button type="button" class="btn ghost small nota-sposta" id="n-giu">Tienila per sempre</button>
+      <label class="campo"><span class="li-sub">Fissa, torna ogni volta</span>${area('n-fissa', fissa, 'es. sedile al 4, presa larga')}</label>
+      <button type="button" class="btn ghost small nota-sposta" id="n-su">Vale solo oggi</button>`}
+      <button type="button" class="btn primary block" id="n-salva" style="margin-top:12px">Salva</button>`,
+    chiudiTesto: 'Annulla',
+  });
+  const q = (id) => chiudi.foglio.querySelector('#' + id);
+  if (!w.modifica) {
+    const passa = (da, a) => { const t = q(da).value.trim(); if (!t) return; q(a).value = [q(a).value.trim(), t].filter(Boolean).join(', '); q(da).value = ''; vedi(); };
+    const vedi = () => { q('n-giu').hidden = !q('n-oggi').value.trim(); q('n-su').hidden = !q('n-fissa').value.trim(); };
+    q('n-giu').onclick = () => passa('n-oggi', 'n-fissa');
+    q('n-su').onclick = () => passa('n-fissa', 'n-oggi');
+    q('n-oggi').oninput = vedi; q('n-fissa').oninput = vedi;
+    vedi();
+  }
+  q('n-salva').onclick = () => {
+    e.nota = q('n-oggi').value.trim();
+    if (!w.modifica) C.salvaPrefEsercizio(e.exId, { nota: q('n-fissa').value.trim() });
+    chiudi(); salva(); ridisegnaCard(i);
+  };
 }
 async function riposoEsercizio(i) {
   const e = w.esercizi[i];
@@ -397,24 +523,35 @@ async function riposoEsercizio(i) {
 }
 async function tipoSet(i, j) {
   const e = w.esercizi[i], s = e.serie[j];
-  const v = await sceltaLista({ titolo: 'Set ' + numeroSet(e, j), valore: s.tipo, voci: [
+  const v = await sceltaLista({ titolo: s.tipo === 'W' ? 'Avvicinamento' : 'Serie ' + numeroSet(e, j), valore: s.tipo, voci: [
     { valore: 'W', testo: 'Avvicinamento (W)' },
     { valore: 'N', testo: 'Allenante' },
-    { valore: 'elimina', testo: 'Elimina set', classe: 'rosso' },
+    { valore: 'elimina', testo: 'Elimina serie', classe: 'rosso' },
   ] });
   if (v === null) return;
-  if (v === 'elimina') e.serie.splice(j, 1);
-  else s.tipo = v;
-  salva(); ridisegnaCard(i); aggiornaStats();
+  const aggiorna = () => {
+    const k = w.esercizi.indexOf(e);
+    if (k < 0) return;
+    rpeRapido = null;
+    ricalcolaRecord(e.exId); salva(); ridisegnaCard(k); aggiornaStats();
+  };
+  if (v === 'elimina') {
+    e.serie.splice(j, 1);
+    toastAnnulla('Serie eliminata', () => { e.serie.splice(j, 0, s); aggiorna(); });
+  } else s.tipo = v;
+  aggiorna();
 }
 async function rpeSet(i, j) {
   const s = w.esercizi[i].serie[j];
   const v = await sceltaLista({ titolo: 'RPE: quanto è stato duro?', valore: s.rpe, griglia: true, voci: [
-    ...RPE.map((r) => ({ valore: r, testo: String(r) })),
+    ...RPE.map((r) => ({ valore: r, testo: A.conVirgola(r) })),
     { valore: 'nessuno', testo: 'Nessuno' },
   ] });
-  if (v === null) return;
-  s.rpe = v === 'nessuno' ? null : Number(v);
+  if (v !== null) votaRpe(i, j, v === 'nessuno' ? null : Number(v));
+}
+function votaRpe(i, j, voto) {
+  w.esercizi[i].serie[j].rpe = voto;
+  rpeRapido = null;
   salva(); ridisegnaRiga(i, j);
   stimoloRpe(i, j);
 }
@@ -425,15 +562,14 @@ function stimoloRpe(i, j) {
   const altra = e.serie.slice(j + 1).some((x) => !x.fatto && x.tipo !== 'W');
   if (!altra) return;
   const inCanna = Math.round(10 - s.rpe);
-  if (P.fase() === 'definizione') { toast(`RPE ${String(s.rpe).replace('.', ',')}: hai margine. La prossima spingi di più.`, 3200); return; }
+  if (P.fase() === 'definizione') { toast(`RPE ${A.conVirgola(s.rpe)}: hai margine. La prossima spingi di più.`, 3200); return; }
   const r = P.range(s.target);
-  const reps = Number(String(s.reps).replace(',', '.')) || 0;
-  const kg = Number(String(s.kg).replace(',', '.')) || 0;
+  const reps = A.num(s.reps), kg = A.num(s.kg);
   const c = coachCache[e.exId];
   const salto = (c && c.passo) || P.passo(e.exId, kg).passo;
   const testo = r && reps >= r.max && kg > 0
-    ? `RPE ${String(s.rpe).replace('.', ',')}? Ne avevi ${inCanna} in canna. Prossima serie ${A.formattaKg(kg + salto)} kg.`
-    : `RPE ${String(s.rpe).replace('.', ',')}? Ne avevi ${inCanna} in canna. Prossima serie fino in fondo.`;
+    ? `RPE ${A.conVirgola(s.rpe)}? Ne avevi ${inCanna} in canna. Prossima serie ${A.formattaKg(kg + salto)} kg.`
+    : `RPE ${A.conVirgola(s.rpe)}? Ne avevi ${inCanna} in canna. Prossima serie fino in fondo.`;
   toast(testo, 3400);
 }
 function aggiungiSet(i) {
@@ -443,118 +579,60 @@ function aggiungiSet(i) {
   salva(); ridisegnaCard(i);
 }
 
-async function aggiungiEsercizio() {
+function aggiungiEsercizio() {
   const s = schedaAttiva();
-  const blocchi = (s && s.extra) || [];
-  const gruppi = {};
-  for (const e of tuttiEsercizi()) (gruppi[e.gruppo || 'Altro'] ||= []).push(e);
-  const corpo = `
-    <input class="input" id="cerca-ex" type="search" placeholder="Cerca esercizio" autocomplete="off" style="margin-bottom:12px">
-    <div class="lista-ex">
-      ${blocchi.map((b) => `<button type="button" class="scelta blocco" data-blocco="${esc(b.id)}">${esc(b.nome)} <span class="muted small">· ${b.esercizi.length} esercizi</span></button>`).join('')}
-      ${Object.keys(gruppi).sort().map((g) => `<div class="lista-gruppo">${esc(g)}</div>${gruppi[g].sort((a, b) => a.nome.localeCompare(b.nome)).map((e) => `<button type="button" class="scelta" data-ex-id="${esc(e.id)}" data-nome="${esc(e.nome.toLowerCase())}">${esc(e.nome)}</button>`).join('')}`).join('')}
-    </div>`;
-  const chiudi = mostraFoglio({ titolo: 'Aggiungi esercizio', corpoHtml: corpo, chiudiTesto: 'Chiudi' });
-  const foglio = document.querySelector('.sheet');
-  foglio.classList.add('sheet-alta');
-  const cerca = foglio.querySelector('#cerca-ex');
-  cerca.oninput = () => {
-    const q = cerca.value.trim().toLowerCase();
-    foglio.querySelectorAll('[data-ex-id]').forEach((b) => { b.hidden = q && !b.dataset.nome.includes(q); });
-    foglio.querySelectorAll('.lista-gruppo').forEach((g) => { g.hidden = !!q; });
-  };
-  foglio.querySelectorAll('[data-ex-id]').forEach((b) => {
-    b.onclick = () => {
-      chiudi();
-      w.esercizi.push(C.esercizioDaPiano({ ex: b.dataset.exId, serie: '3x10' }));
+  scegliEsercizio({
+    blocchi: (s && s.extra) || [],
+    onScelta: (id) => {
+      w.esercizi.push(C.esercizioDaPiano({ ex: id, serie: '3x10' }));
       calcolaCache(); salva(); ridisegnaTutto();
       setTimeout(() => el.querySelector(`#ex-${w.esercizi.length - 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-    };
-  });
-  foglio.querySelectorAll('[data-blocco]').forEach((b) => {
-    b.onclick = () => {
-      chiudi();
-      const blocco = blocchi.find((x) => x.id === b.dataset.blocco);
+    },
+    onBlocco: (blocco) => {
       for (const v of blocco.esercizi) w.esercizi.push(C.esercizioDaPiano(v));
       calcolaCache(); salva(); ridisegnaTutto();
       toast(blocco.nome + ' aggiunto');
-    };
+    },
   });
-}
-
-// Pagella: anello dei miglioramenti, numeri che contano, traguardi sbloccati
-function htmlPagella(pg) {
-  const def = pg.fase === 'definizione';
-  const buoni = def ? pg.progressione + pg.tenuti : pg.progressione;
-  const quota = pg.totali ? buoni / pg.totali : 0;
-  const etichetta = def ? 'Tenuti o migliorati' : 'In progressione';
-  const vol = pg.volumePerc === null ? '' : `${pg.volumePerc >= 0 ? '+' : ''}${pg.volumePerc}%`;
-  const frase = !pg.totali ? 'Primo giro con questi esercizi: da qui si misura tutto.'
-    : quota >= 0.7 ? (def ? 'In definizione e tieni tutto: allenamento da campione.' : 'Allenamento da manuale. Si cresce.')
-    : quota >= 0.4 ? (def ? 'Hai tenuto il grosso. In definizione è oro.' : 'Buon passo avanti. La prossima ne prendi di più.')
-    : (def ? 'Giornata dura, normale in definizione. Domani si riparte.' : 'Oggi si è tenuto duro. La prossima si spinge.');
-  return `<div class="pagella" data-quota="${quota}">
-    <svg class="pg-anello" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" class="pg-fondo"/><circle cx="22" cy="22" r="19" class="pg-arco" pathLength="100"/></svg>
-    <div class="pg-numeri">
-      <div><span>${etichetta}</span><strong data-conta="${buoni}" data-dopo=" su ${pg.totali}">0 su ${pg.totali}</strong></div>
-      <div><span>Record</span><strong data-conta="${pg.record}">0</strong></div>
-      <div><span>Volume</span><strong data-conta="${pg.volume}" data-dopo=" kg">0 kg</strong>${vol ? `<em>${vol} rispetto all'ultima volta</em>` : ''}</div>
-    </div>
-  </div>
-  <p class="pg-frase">${esc(frase)}</p>
-  ${pg.nuovi.length ? `<div class="pg-traguardi">${pg.nuovi.map((t) => `<span class="pg-medaglia">${icone.trofeo}${esc(t.testo)}</span>`).join('')}</div>` : ''}`;
-}
-function animaPagella(box) {
-  if (!box) return;
-  const arco = box.querySelector('.pg-arco');
-  const quota = Number(box.dataset.quota) || 0;
-  const conta = Array.from(box.querySelectorAll('[data-conta]'));
-  const t0 = performance.now(), D = 1100;
-  const passo = (n) => {
-    const p = Math.min(1, (n - t0) / D), e = 1 - Math.pow(1 - p, 3);
-    arco.style.strokeDashoffset = String(100 - quota * 100 * e);
-    for (const c of conta) c.textContent = Math.round(Number(c.dataset.conta) * e).toLocaleString('it-IT') + (c.dataset.dopo || '');
-    if (p < 1) requestAnimationFrame(passo);
-  };
-  setTimeout(() => requestAnimationFrame(passo), 250);
 }
 
 async function termina() {
-  if (!w.modifica) chiudiRiposo();
-  const st = A.statistiche({ ...w, fine: new Date().toISOString() });
+  const st = A.statistiche(w);
   if (st.serie === 0) {
-    const ok = await conferma({ titolo: 'Nessun set completato', testo: 'Vuoi annullare questo allenamento?', ok: 'Annulla allenamento', annulla: 'Continua', pericoloso: true });
+    if (w.modifica) { toast('Serve almeno una serie spuntata', 3000); return; }
+    const ok = await conferma({ titolo: 'Nessuna serie completata', testo: 'Vuoi annullare questo allenamento?', ok: 'Annulla allenamento', annulla: 'Continua', pericoloso: true });
     if (ok) annulla(true);
     return;
   }
-  let nonFatti = 0;
-  for (const e of w.esercizi) for (const s of e.serie) if (!s.fatto) nonFatti++;
-  let pg = null;
-  if (!w.modifica) { try { pg = G.pagella(w); } catch (err) { console.warn('pagella', err); } }
+  const nonFatti = w.esercizi.reduce((n, e) => n + e.serie.filter((s) => !s.fatto).length, 0);
+  const durata = Math.round(((w.modifica && w.fine ? new Date(w.fine) : Date.now()) - new Date(w.inizio)) / 1000);
+  // Il riposo in corso si ferma solo alla conferma: con "Continua" il timer va avanti
   const ok = await new Promise((resolve) => {
     const chiudi = mostraFoglio({
       titolo: w.modifica ? 'Salvare le modifiche?' : 'Terminare l\'allenamento?',
-      corpoHtml: `${pg ? htmlPagella(pg) : ''}<p class="muted" style="margin:0 0 6px">${st.serie} serie completate, ${st.volume.toLocaleString('it-IT')} kg di volume.${nonFatti ? ` I ${nonFatti} set non spuntati verranno scartati.` : ''}</p>
-        <p class="muted" style="margin:0 0 10px">Durata ${A.formattaDurata(w.modifica && w.fine ? Math.round((new Date(w.fine) - new Date(w.inizio)) / 1000) : Math.round((Date.now() - new Date(w.inizio)) / 1000))}${w.stimatoSec ? ` · stimata ${A.formattaDurata(w.stimatoSec)}` : ''}${w.sforamentoSec ? ` · riposi sforati ${A.formattaDurata(Math.round(w.sforamentoSec))}` : ''}</p>
-        <input class="input" id="nota-fine" placeholder="Nota (facoltativa): come è andata?" value="${esc(w.note || '')}">
+      corpoHtml: `<p>${conta(st.serie, 'serie completata', 'serie completate')} in ${A.formattaDurata(durata - (durata % 60) || durata)}.${nonFatti ? ` ${nonFatti === 1 ? 'Una serie non spuntata verrà scartata' : `${nonFatti} serie non spuntate verranno scartate`}.` : ''}</p>
+        <input class="input" id="nota-fine" placeholder="Come è andata? (facoltativo)" value="${esc(w.note || '')}">
         <div class="actions" style="margin-top:12px"><button type="button" class="btn primary" id="btn-ok-fine">${w.modifica ? 'Salva' : 'Termina'}</button></div>`,
       chiudiTesto: 'Continua',
     });
-    if (pg) animaPagella(document.querySelector('.sheet .pagella'));
-    document.getElementById('btn-ok-fine').onclick = () => { w.note = document.getElementById('nota-fine').value.trim(); chiudi(); resolve(true); };
-    document.querySelector('.sheet [data-annulla]').addEventListener('click', () => resolve(false));
+    chiudi.foglio.querySelector('#btn-ok-fine').onclick = () => { w.note = chiudi.foglio.querySelector('#nota-fine').value.trim(); chiudi(); resolve(true); };
+    chiudi.foglio.querySelector('[data-annulla]').addEventListener('click', () => resolve(false));
   });
   if (!ok) return;
+  if (!w.modifica) chiudiRiposo();
   const finale = {
     ...w,
     fine: w.modifica && w.fine ? w.fine : new Date().toISOString(),
+    // servono alla pagella, che si può rileggere anche mesi dopo
+    fase: w.modifica ? w.fase : P.fase(),
+    serieSaltate: w.modifica ? w.serieSaltate : nonFatti,
     esercizi: w.esercizi
       .map((e) => ({
-        exId: e.exId, nome: e.nome, superset: e.superset || null, riposo: e.riposo, nota: e.nota || '',
+        exId: e.exId, nome: e.nome, superset: e.superset || null, riposo: e.riposo, nota: e.nota || '', notaCoach: e.notaCoach || '',
         serie: e.serie.filter((s) => s.fatto).map((s) => ({
           tipo: s.tipo,
-          kg: s.kg === '' || s.kg === null || s.kg === undefined ? null : Number(String(s.kg).replace(',', '.')),
-          reps: Number(String(s.reps).replace(',', '.')),
+          kg: vuoto(s.kg) ? null : A.num(s.kg),
+          reps: A.num(s.reps),
           rpe: s.rpe ?? null,
           fatto: true,
           pr: !!s.pr,
@@ -564,10 +642,11 @@ async function termina() {
       .filter((e) => e.serie.length),
   };
   delete finale.modifica;
+  if (!A.salva(finale)) { toast('Memoria del telefono piena: non salvato. L\'allenamento resta in corso.', 5000); return; }
   clearTimeout(salvaTimer);
   chiuso = true;
-  A.salva(finale);
   C.azzeraInCorso();
+  if (!w.modifica) segnaAppenaFinito(finale.id);
   inviaPiano(); // copia su GitHub, se collegato
   T.fermaRiposo();
   toast(w.modifica ? 'Modifiche salvate' : 'Allenamento salvato');
@@ -584,7 +663,7 @@ async function annulla(giaConfermato = false) {
     return;
   }
   if (!giaConfermato) {
-    const ok = await conferma({ titolo: 'Annullare l\'allenamento?', testo: 'I set inseriti andranno persi.', ok: 'Annulla allenamento', annulla: 'Continua', pericoloso: true });
+    const ok = await conferma({ titolo: 'Annullare l\'allenamento?', testo: 'Le serie inserite andranno perse.', ok: 'Annulla allenamento', annulla: 'Continua', pericoloso: true });
     if (!ok) return;
   }
   clearTimeout(salvaTimer);
@@ -592,6 +671,22 @@ async function annulla(giaConfermato = false) {
   C.azzeraInCorso();
   T.fermaRiposo();
   vai('/allenamento', { sostituisci: true });
+}
+
+// Solo cifre e, per i kg, una virgola sola (il punto diventa virgola)
+function soloNumero(v, decimali) {
+  if (!decimali) return v.replace(/\D/g, '');
+  const [intero, ...resto] = v.replace(/[^\d.,]/g, '').replace(/\./g, ',').split(',');
+  return resto.length ? `${intero},${resto.join('')}` : intero;
+}
+
+// Riaprendo a metà allenamento si torna alla prima serie da fare dopo l'ultima spuntata
+function vaiDoveEriArrivato() {
+  const tutte = w.esercizi.flatMap((e, i) => e.serie.map((s, j) => ({ i, j, fatto: s.fatto })));
+  const ultima = tutte.map((x) => x.fatto).lastIndexOf(true);
+  if (ultima < 0) return;
+  const qui = tutte.slice(ultima + 1).find((x) => !x.fatto) || tutte.find((x) => !x.fatto);
+  if (qui) el.querySelector(`#ex-${qui.i} .set-row[data-set="${qui.j}"]`)?.scrollIntoView({ block: 'center' });
 }
 
 function bind() {
@@ -612,24 +707,37 @@ function bind() {
       case 'usa-prev': return usaPrecedente(i, j);
       case 'tipo': return tipoSet(i, j);
       case 'rpe': return rpeSet(i, j);
+      case 'rpe-voto': return votaRpe(i, j, Number(b.dataset.voto));
       case 'add-set': return aggiungiSet(i);
       case 'menu-ex': return menuEsercizio(i);
       case 'riposo': return riposoEsercizio(i);
       case 'nota': return notaEsercizio(i);
       case 't-meno': return T.aggiungiRiposo(-15);
       case 't-piu': return T.aggiungiRiposo(15);
-      case 't-salta': chiudiRiposo(); salva(); return apriTimer(false);
-      case 't-apri': return apriTimer(true);
-      case 't-chiudi': return apriTimer(false);
+      case 't-salta': chiudiRiposo(); return salva();
       default: return undefined;
     }
   });
   root.addEventListener('input', (ev) => {
     const inp = ev.target.closest('.set-in');
     if (!inp) return;
-    const s = w.esercizi[Number(inp.dataset.ex)].serie[Number(inp.dataset.set)];
-    s[inp.dataset.campo] = inp.value.trim();
+    const e = w.esercizi[Number(inp.dataset.ex)], s = e.serie[Number(inp.dataset.set)];
+    const pulito = soloNumero(inp.value, inp.dataset.campo === 'kg');
+    if (pulito !== inp.value) inp.value = pulito;
+    s[inp.dataset.campo] = pulito;
     salva();
+    if (s.fatto) { ricalcolaRecord(e.exId); aggiornaStats(); } // correzione di una serie già spuntata
+  });
+  root.addEventListener('change', (ev) => {
+    const inp = ev.target.closest('.set-in');
+    if (!inp) return;
+    const i = Number(inp.dataset.ex), j = Number(inp.dataset.set), e = w.esercizi[i], s = e.serie[j];
+    if (!s.fatto) return;
+    if (!A.num(s.reps)) {
+      s.fatto = false; rpeRapido = null; ricalcolaRecord(e.exId); salva(); aggiornaStats();
+      setTimeout(() => ridisegnaRiga(i, j), 50);
+      toast('Senza reps la serie non conta: spunta tolta', 3000);
+    } else if (kgStrani(e.exId, A.num(s.kg))) toast(`${s.kg} kg è molto sopra il tuo massimo qui. Controlla il numero.`, 3800);
   });
   // Con la tastiera aperta iOS sposta a metà schermo tutto ciò che è fissato in basso:
   // finché si scrive in un campo, la barra in basso si nasconde.
@@ -650,10 +758,10 @@ export function renderAllena(elemento) {
   el = elemento;
   w = C.inCorso();
   if (!w) { vai('/allenamento', { sostituisci: true }); return undefined; }
-  prevCache = {}; recCache = {}; coachCache = {};
+  prevCache = {}; recBase = {}; coachCache = {};
+  frasiUsate = new Set(); senzaKg = new WeakSet(); rpeRapido = null;
   chiuso = false;
   primoDisegno = true;
-  timerAperto = false;
   calcolaCache();
   document.body.classList.add('in-allenamento');
   bloccaAutoAggiornamento(true);
@@ -666,10 +774,9 @@ export function renderAllena(elemento) {
   orologio = setInterval(aggiornaDurata, 1000);
   const stop = T.ascoltaRiposo(aggiornaTimer);
   aggiornaTimer();
-  document.addEventListener('pointerdown', toccoFuori, true);
+  if (!w.modifica) setTimeout(vaiDoveEriArrivato, 0); // dopo che il router ha riportato la pagina in cima
   return () => {
-    document.removeEventListener('pointerdown', toccoFuori, true);
-    clearTimeout(chiudiTimerDopo);
+    chiudiToastAzione();
     clearInterval(orologio);
     stop();
     if (!chiuso) salvaSubito();

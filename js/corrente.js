@@ -5,7 +5,20 @@ import { nuovoId, tutti, statistiche } from './allenamenti.js';
 
 const K = 'allenamentoInCorso';
 
-export function inCorso() { return store.get(K, null); }
+export function inCorso() {
+  const w = store.get(K, null);
+  if (w && !w.modifica) (w.esercizi || []).forEach(separaNote);
+  return w;
+}
+// Allenamento iniziato con una versione precedente: la nota unica era "coach · fissa"
+function separaNote(e) {
+  if (e.notaCoach !== undefined) return;
+  const fissa = prefEsercizio(e.exId).nota || '';
+  let n = e.nota || '';
+  if (fissa && n.endsWith(fissa)) n = n.slice(0, -fissa.length).replace(/ · $/, '');
+  e.notaCoach = n;
+  e.nota = '';
+}
 export function salvaInCorso(w) { store.set(K, w); }
 export function azzeraInCorso() { store.remove(K); }
 
@@ -31,7 +44,8 @@ export function esercizioDaPiano(voce) {
     gruppo: cat.gruppo || '',
     superset: voce.superset || null,
     riposo: pref.riposo !== undefined ? pref.riposo : (cat.riposo || 120),
-    nota: [voce.nota, pref.nota].filter(Boolean).join(' · '),
+    notaCoach: voce.nota || '', // della scheda: si legge e basta
+    nota: '', // solo di oggi; quella fissa sta nelle preferenze dell'esercizio
     serie,
   };
 }

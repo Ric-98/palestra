@@ -1,11 +1,12 @@
 // Tab Allenamento: allenamento in corso, scheda attiva con i giorni, ultimi allenamenti.
-import { html, raw, icone, conferma, chiediTesto, toast, formattaData, isIOS, isStandalone, mostraFoglio } from '../ui.js';
+import { html, raw, icone, conferma, conta, toast, formattaData, periodo, isIOS, isStandalone, mostraFoglio } from '../ui.js';
 import { store } from '../store.js';
 import { vai } from '../router.js';
 import * as C from '../corrente.js';
 import { stimaDurataVoci } from '../corrente.js';
 import * as A from '../allenamenti.js';
-import { schedaAttiva, tutteSchede, nomeEsercizio, haModifiche, ripristinaScheda, aggiungiGiorno } from '../dati.js';
+import { fermaRiposo } from '../timer.js';
+import { schedaAttiva, tutteSchede, nomeEsercizio, haModifiche, ripristinaScheda } from '../dati.js';
 
 function anteprima(g) {
   return (g.esercizi || []).map((v) => nomeEsercizio(v.ex, v.ex)).join(', ');
@@ -14,14 +15,20 @@ function anteprima(g) {
 export async function inizia({ titolo, schedaId, giornoId, voci }) {
   const corrente = C.inCorso();
   if (corrente) {
-    const ok = await conferma({
+    const fatte = A.statistiche(corrente).serie;
+    const ok = await conferma(corrente.modifica ? {
+      titolo: 'Stai modificando un allenamento',
+      testo: `"${corrente.titolo}" del ${formattaData(new Date(corrente.inizio))}. Se inizi adesso, le modifiche non salvate si perdono; l'allenamento resta com'era.`,
+      ok: 'Torna alle modifiche', annulla: 'Lascia perdere e inizia', secondoPericoloso: true,
+    } : {
       titolo: 'Hai già un allenamento in corso',
-      testo: `"${corrente.titolo}" iniziato alle ${formattaData(new Date(corrente.inizio), { hour: '2-digit', minute: '2-digit' })}. Vuoi riprenderlo o scartarlo e iniziarne uno nuovo?`,
-      ok: 'Riprendi quello in corso',
-      annulla: 'Scarta e inizia nuovo',
+      testo: `"${corrente.titolo}", iniziato alle ${formattaData(new Date(corrente.inizio), { hour: '2-digit', minute: '2-digit' })}. ${fatte ? `Se lo scarti perdi ${conta(fatte, 'serie già fatta', 'serie già fatte')}.` : 'Non hai ancora spuntato nessuna serie.'}`,
+      ok: 'Riprendi quello in corso', annulla: 'Scarta e inizia nuovo', secondoPericoloso: true,
     });
     if (ok) { vai('/allena'); return; }
+    if (ok === null) return; // tocco fuori dal foglio: non succede nulla
     C.azzeraInCorso();
+    fermaRiposo();
   }
   C.salvaInCorso(C.nuovoAllenamento({ titolo, schedaId, giornoId, voci }));
   vai('/allena');
@@ -68,8 +75,8 @@ export function renderAllenamento(el) {
       <button type="button" class="card card-btn in-corso" id="btn-riprendi">
         <div class="row between">
           <div>
-            <p class="card-title">Allenamento in corso</p>
-            <p class="card-sub">${corrente.titolo} · iniziato alle ${formattaData(new Date(corrente.inizio), { hour: '2-digit', minute: '2-digit' })}</p>
+            <p class="card-title">${corrente.modifica ? 'Stai modificando' : 'Allenamento in corso'}</p>
+            <p class="card-sub">${corrente.titolo} · ${corrente.modifica ? formattaData(new Date(corrente.inizio)) : `iniziato alle ${formattaData(new Date(corrente.inizio), { hour: '2-digit', minute: '2-digit' })}`}</p>
           </div>
           <span class="btn primary small">Riprendi</span>
         </div>
@@ -77,7 +84,7 @@ export function renderAllenamento(el) {
 
     ${s ? html`
       <h2 class="section-title">${s.nome}</h2>
-      ${s.note ? html`<p class="muted small" style="margin:-6px 4px 12px">${s.note}</p>` : ''}
+      ${s.note ? html`<p class="muted small" style="margin:-6px 0 12px">${s.note}</p>` : ''}
       <div class="stack">
         ${(s.giorni || []).map((g) => html`
           <div class="card ${g.id === prossimo ? 'prossimo' : ''}">
@@ -86,7 +93,7 @@ export function renderAllenamento(el) {
               <p class="card-sub clamp-2">${anteprima(g)}</p>
               <p class="card-sub" style="margin-top:4px">${(g.esercizi || []).length} esercizi · ≈ ${A.formattaDurata(stimaDurataVoci(g.esercizi))}</p>
             </button>
-            <button type="button" class="btn primary block" data-inizia="${g.id}" style="margin-top:12px">Inizia allenamento</button>
+            ${corrente ? '' : html`<button type="button" class="btn ${g.id === prossimo ? 'primary' : ''} block" data-inizia="${g.id}" style="margin-top:12px">Inizia allenamento</button>`}
           </div>`)}
         ${(s.extra || []).map((b) => {
           const volte = A.volteBloccoSettimana(b);
@@ -100,7 +107,7 @@ export function renderAllenamento(el) {
               <p class="card-sub clamp-2">${anteprima(b)}</p>
             </button>
             <p class="muted small" style="margin:8px 0 0">Si aggiunge a qualunque allenamento con "Aggiungi esercizio", oppure si fa da solo.</p>
-            <button type="button" class="btn block" data-inizia="${b.id}" style="margin-top:12px">Inizia da solo</button>
+            ${corrente ? '' : html`<button type="button" class="btn block" data-inizia="${b.id}" style="margin-top:12px">Inizia da solo</button>`}
           </div>`;
         })}
         <button type="button" class="btn block ghost" id="btn-nuovo-giorno">+ Nuovo giorno</button>
@@ -109,14 +116,14 @@ export function renderAllenamento(el) {
 
     ${archivio.length ? html`
       <h2 class="section-title">Schede precedenti</h2>
-      <div class="list">${archivio.map((x) => html`<div class="list-item"><span class="li-body"><div class="li-title">${x.nome}</div><div class="li-sub">${x.dal || ''}${x.al ? ' → ' + x.al : ''}</div></span></div>`)}</div>` : ''}
+      <div class="list">${archivio.map((x) => html`<div class="list-item"><span class="li-body"><div class="li-title">${x.nome}</div><div class="li-sub">${periodo(x)}</div></span></div>`)}</div>` : ''}
 
     <div class="row between" style="margin-top:28px">
       <h2 class="section-title" style="margin:0">Ultimi allenamenti</h2>
-      ${A.tutti().length > 3 ? html`<a href="#/storico" class="small">Vedi tutti</a>` : ''}
+      ${A.tutti().length > 3 ? html`<a href="#/storico" class="small link-largo">Vedi tutti</a>` : ''}
     </div>
     <div class="stack" style="margin-top:12px">
-      ${ultimi.length ? ultimi.map(cardAllenamento) : html`<div class="card"><p class="card-sub">Ancora nessun allenamento registrato. Puoi importare lo storico di Hevy da Profilo → Dati.</p></div>`}
+      ${ultimi.length ? ultimi.map(cardAllenamento) : html`<div class="card"><p class="card-sub">Ancora nessun allenamento registrato. Puoi importare lo storico di Hevy dal Profilo, alla voce Copie e importazione.</p></div>`}
     </div>
   `.toString();
 
@@ -127,12 +134,7 @@ export function renderAllenamento(el) {
   const riprendi = el.querySelector('#btn-riprendi');
   if (riprendi) riprendi.onclick = () => vai('/allena');
   const nuovo = el.querySelector('#btn-nuovo-giorno');
-  if (nuovo) nuovo.onclick = async () => {
-    const nome = await chiediTesto({ titolo: 'Nome del nuovo giorno', placeholder: 'es. Spalle extra' });
-    if (!nome) return;
-    const id = aggiungiGiorno(s.id, nome);
-    vai(`/modifica/${s.id}/${id}`);
-  };
+  if (nuovo) nuovo.onclick = () => vai(`/modifica/${s.id}/nuovo`);
   const rip = el.querySelector('#btn-ripristina-scheda');
   if (rip) rip.onclick = async () => {
     const ok = await conferma({ titolo: 'Ripristinare la scheda del coach?', testo: 'Tutte le modifiche ai giorni e i giorni aggiunti verranno eliminati.', ok: 'Ripristina', pericoloso: true });

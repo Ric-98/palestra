@@ -1,5 +1,5 @@
 // Tab Alimentazione: convertitore, dieta attuale, archivio.
-import { html, raw, icone, formattaData } from '../ui.js';
+import { html, raw, icone, periodo, formattaData } from '../ui.js';
 import { vai } from '../router.js';
 import { dietaAttiva, tutteDiete } from '../dati.js';
 
@@ -17,7 +17,7 @@ export function renderAlimentazione(el) {
 
     ${d ? html`
       <h2 class="section-title">${d.nome}</h2>
-      <p class="muted small" style="margin:-6px 4px 12px">Dal ${formattaData(new Date(d.dal))}</p>
+      <p class="muted small" style="margin:-6px 0 12px">Dal ${formattaData(new Date(d.dal))}</p>
       <div class="list">
         ${(d.pasti || []).map((p) => html`
           <button type="button" class="list-item" data-pasto="${p.id}">
@@ -38,7 +38,7 @@ export function renderAlimentazione(el) {
 
     ${archivio.length ? html`
       <h2 class="section-title">Diete precedenti</h2>
-      <div class="list">${archivio.map((x) => html`<button type="button" class="list-item" data-dieta="${x.id}"><span class="li-body"><div class="li-title">${x.nome}</div><div class="li-sub">${x.dal || ''}${x.al ? ' → ' + x.al : ''}</div></span><span class="li-right">${raw(icone.chevron)}</span></button>`)}</div>` : ''}
+      <div class="list">${archivio.map((x) => html`<button type="button" class="list-item" data-dieta="${x.id}"><span class="li-body"><div class="li-title">${x.nome}</div><div class="li-sub">${periodo(x)}</div></span><span class="li-right">${raw(icone.chevron)}</span></button>`)}</div>` : ''}
   `.toString();
 
   el.querySelector('#btn-conv').onclick = () => vai('/convertitore');

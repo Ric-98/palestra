@@ -35,6 +35,15 @@ export function eliminaOrigine(origine) {
 
 export const nuovoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
+// Numero scritto con la virgola o con il punto; tutto ciò che non è un numero vale 0
+export function num(x) {
+  const n = Number(String(x ?? '').trim().replace(',', '.'));
+  return isFinite(n) ? n : 0;
+}
+
+// Come si mostra un numero salvato: sempre con la virgola
+export const conVirgola = (x) => String(x ?? '').replace('.', ',');
+
 export function oneRm(kg, reps) {
   if (!kg || !reps) return 0;
   if (reps === 1) return kg;
@@ -48,7 +57,7 @@ export function statistiche(a) {
       if (!s.fatto) continue;
       serie++;
       if (s.tipo !== 'W') allenanti++;
-      if (s.kg && s.reps) volume += Number(s.kg) * Number(s.reps);
+      volume += num(s.kg) * num(s.reps);
     }
   }
   const durataSec = a.inizio && a.fine ? Math.max(0, Math.round((new Date(a.fine) - new Date(a.inizio)) / 1000)) : 0;
@@ -67,15 +76,17 @@ export function formattaOrologio(sec) {
   return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0');
 }
 export function formattaKg(n) {
-  const v = Number(n);
+  const v = Number(String(n).replace(',', '.'));
   if (!isFinite(v)) return '';
   return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100).replace('.', ',');
 }
 
-// Ultima volta che l'esercizio è stato fatto (escluso l'allenamento con id escludiId)
-export function precedente(exId, escludiId = null) {
+// Ultima volta che l'esercizio è stato fatto (escluso l'allenamento con id escludiId).
+// primaDi: conta solo gli allenamenti iniziati prima di quella data (serve per rileggere o
+// modificare un allenamento vecchio senza confrontarlo con quelli venuti dopo).
+export function precedente(exId, escludiId = null, primaDi = null) {
   for (const a of tutti()) {
-    if (a.id === escludiId) continue;
+    if (a.id === escludiId || (primaDi && new Date(a.inizio) >= new Date(primaDi))) continue;
     const e = (a.esercizi || []).find((x) => x.exId === exId);
     if (e && (e.serie || []).some((s) => s.fatto)) {
       return { data: a.inizio, serie: e.serie.filter((s) => s.fatto), nota: e.nota || '' };
@@ -92,15 +103,15 @@ export function setPrecedente(prev, tipo, indiceNelTipo) {
 }
 
 // Record personali su tutte le serie allenanti fatte (kg massimo e 1RM stimato)
-export function record(exId, escludiId = null) {
+export function record(exId, escludiId = null, primaDi = null) {
   let kgMax = 0, rmMax = 0, volumeSetMax = 0;
   for (const a of tutti()) {
-    if (a.id === escludiId) continue;
+    if (a.id === escludiId || (primaDi && new Date(a.inizio) >= new Date(primaDi))) continue;
     for (const e of a.esercizi || []) {
       if (e.exId !== exId) continue;
       for (const s of e.serie || []) {
         if (!s.fatto || s.tipo === 'W' || !s.kg) continue;
-        const kg = Number(s.kg), reps = Number(s.reps) || 0;
+        const kg = num(s.kg), reps = num(s.reps);
         if (kg > kgMax) kgMax = kg;
         const rm = oneRm(kg, reps);
         if (rm > rmMax) rmMax = rm;
@@ -137,7 +148,7 @@ export function nomeEsercizioLog(e) {
 // ---- Aggregazioni per statistiche ----
 export function repsTotali(a) {
   let n = 0;
-  for (const e of a.esercizi || []) for (const s of e.serie || []) if (s.fatto) n += Number(s.reps) || 0;
+  for (const e of a.esercizi || []) for (const s of e.serie || []) if (s.fatto) n += num(s.reps);
   return n;
 }
 
@@ -196,9 +207,9 @@ export function storicoEsercizio(exId) {
     const fatte = (e.serie || []).filter((s) => s.fatto);
     if (!fatte.length) continue;
     const allenanti = fatte.filter((s) => s.tipo !== 'W' && s.kg);
-    const kgMax = allenanti.reduce((m, s) => Math.max(m, Number(s.kg)), 0);
-    const rmMax = allenanti.reduce((m, s) => Math.max(m, oneRm(Number(s.kg), Number(s.reps) || 0)), 0);
-    const volume = fatte.reduce((m, s) => m + (Number(s.kg) || 0) * (Number(s.reps) || 0), 0);
+    const kgMax = allenanti.reduce((m, s) => Math.max(m, num(s.kg)), 0);
+    const rmMax = allenanti.reduce((m, s) => Math.max(m, oneRm(num(s.kg), num(s.reps))), 0);
+    const volume = fatte.reduce((m, s) => m + num(s.kg) * num(s.reps), 0);
     out.push({ id: a.id, titolo: a.titolo, data: a.inizio, serie: fatte, kgMax, rmMax, volume });
   }
   return out;
@@ -215,7 +226,7 @@ export function riepilogoEsercizi() {
       const r = mappa.get(e.exId);
       r.sessioni++;
       if (new Date(a.inizio) > new Date(r.ultima)) r.ultima = a.inizio;
-      for (const s of fatte) if (s.tipo !== 'W' && s.kg) r.kgMax = Math.max(r.kgMax, Number(s.kg));
+      for (const s of fatte) if (s.tipo !== 'W' && s.kg) r.kgMax = Math.max(r.kgMax, num(s.kg));
     }
   }
   return Array.from(mappa.values()).sort((x, y) => new Date(y.ultima) - new Date(x.ultima));
@@ -235,17 +246,17 @@ export function giorniAllenati() {
 }
 
 // Prossimo giorno consigliato: il primo giorno della scheda non ancora fatto nel ciclo
-// corrente. Il ciclo si chiude quando sono stati fatti tutti i giorni o quando un giorno
-// si ripete.
+// corrente. Il ciclo si conta in avanti, dal primo allenamento all'ultimo: si chiude quando
+// sono stati fatti tutti i giorni, e ne parte uno nuovo se un giorno si ripete prima.
+// (Contarlo all'indietro dall'ultimo faceva riproporre il giorno appena fatto.)
 export function prossimoGiorno(schedaId, idsGiorni) {
   if (!idsGiorni || !idsGiorni.length) return null;
-  const fatti = new Set();
-  for (const a of tutti()) {
+  let fatti = new Set();
+  for (const a of tutti().reverse()) {
     if (a.schedaId !== schedaId || !idsGiorni.includes(a.giornoId)) continue;
-    if (fatti.has(a.giornoId)) break;
+    if (fatti.has(a.giornoId)) fatti = new Set();
     fatti.add(a.giornoId);
-    if (fatti.size === idsGiorni.length) break;
+    if (fatti.size === idsGiorni.length) fatti = new Set();
   }
-  if (fatti.size >= idsGiorni.length) return idsGiorni[0];
   return idsGiorni.find((id) => !fatti.has(id)) || idsGiorni[0];
 }

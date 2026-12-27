@@ -70,7 +70,7 @@ export function renderMisure(el) {
         const v = foglio.querySelector('#m-' + c.id).value.trim().replace(',', '.');
         if (v === '') { valori[c.id] = null; continue; }
         const n = Number(v);
-        if (!isFinite(n) || n <= 0) { toast(`Valore non valido per ${c.nome}`); return; }
+        if (!isFinite(n) || n < c.min || n > c.max) { toast(`${c.nome}: controlla il valore, deve stare tra ${c.min} e ${c.max} ${c.unita}`, 3500); foglio.querySelector('#m-' + c.id).focus(); return; }
         valori[c.id] = n; almenoUno = true;
       }
       if (!almenoUno) { toast('Inserisci almeno un valore'); return; }

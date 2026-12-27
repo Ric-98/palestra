@@ -1,4 +1,4 @@
-import { html, raw, esc, icone, toast, conferma, chiediTesto, mostraFoglio, isIOS, isStandalone, formattaBytes, formattaData } from '../ui.js';
+import { html, raw, esc, icone, conta, toast, conferma, chiediTesto, mostraFoglio, isIOS, isStandalone, formattaBytes, formattaData } from '../ui.js';
 import { store, impostazioni, salvaImpostazioni, esportaBackup, leggiBackup, applicaBackup, riassuntoBackup } from '../store.js';
 import { APP_VERSION } from '../version.js';
 import { controllaAggiornamenti } from '../app.js';
@@ -83,23 +83,51 @@ function bloccoCostanza() {
       <svg class="cs-anello" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" class="pg-fondo"/><circle cx="22" cy="22" r="19" class="pg-arco" pathLength="100"/></svg>
       <span class="cs-testo">
         <span class="cs-titolo">${fatti} di ${ob} questa settimana</span>
-        <span class="cs-sub">${fila ? `${fila} ${fila === 1 ? 'settimana' : 'settimane'} di fila con l'obiettivo centrato` : fatti >= ob ? 'Obiettivo centrato' : `Ne mancano ${ob - fatti} per centrare l'obiettivo`}</span>
+        <span class="cs-sub">${fila ? `${fila} ${fila === 1 ? 'settimana' : 'settimane'} di fila con l'obiettivo centrato` : fatti >= ob ? 'Obiettivo centrato' : `${ob - fatti === 1 ? 'Ne manca' : 'Ne mancano'} ${ob - fatti} per centrare l'obiettivo`}</span>
         <span class="cs-modifica">Obiettivo: ${ob} a settimana</span>
       </span>
     </button>`;
 }
 
-// Traguardi: quelli presi in oro, il prossimo di ogni gruppo con quanto manca
-function bloccoTraguardi() {
-  const gruppi = G.traguardi();
-  return html`<div class="traguardi">${gruppi.map((g) => html`
-    <div class="tg-gruppo">
-      <p class="tg-nome">${g.nome}</p>
-      <div class="tg-medaglie">
-        ${g.presi.map((t) => html`<button type="button" class="tg-medaglia preso" data-tg="${t.id}">${raw(icone.trofeo)}<span>${t.testo}</span></button>`)}
-        ${g.prossimo ? html`<button type="button" class="tg-medaglia" data-tg-prossimo="${g.id}">${raw(icone.trofeo)}<span>${g.prossimo.testo}</span><i style="--p:${Math.round(g.prossimo.progresso * 100)}%"></i></button>` : ''}
-      </div>
-    </div>`)}</div>`;
+// Traguardi: una riga per gruppo con l'ultimo preso e quanto manca al prossimo.
+// Toccandola si apre l'elenco di tutti quelli presi.
+const UNITA = { all: ['allenamento', 'allenamenti'], ton: ['tonnellata', 'tonnellate'], fila: ['settimana', 'settimane'], kg: ['kg', 'kg'] };
+const quantoManca = (g) => { const n = g.prossimo.manca; return `${n === 1 ? 'manca' : 'mancano'} ${conta(n, ...UNITA[g.id.replace('anno-', '')])}`; };
+function bloccoTraguardi(gruppi) {
+  return html`<div class="list">${gruppi.map((g) => {
+    const ultimo = g.presi[g.presi.length - 1];
+    return html`
+    <button type="button" class="list-item tg" data-tg="${g.id}">
+      <span class="li-body"><div class="li-title">${g.nome}</div><div class="li-sub">${g.prossimo ? `Prossimo ${g.prossimo.soglia.toLocaleString('it-IT')}: ${quantoManca(g)}` : 'Tutti presi'}</div></span>
+      <span class="li-right">${ultimo ? html`<span class="tg-preso">${raw(icone.trofeo)}${ultimo.soglia.toLocaleString('it-IT')}</span>` : raw(icone.chevron)}</span>
+      ${g.prossimo ? html`<i style="--p:${g.prossimo.progresso.toFixed(3)}"></i>` : ''}
+    </button>`;
+  })}</div>`;
+}
+function foglioTraguardi(g) {
+  const presi = g.presi.slice().reverse();
+  const chiudi = mostraFoglio({
+    titolo: g.nome,
+    corpoHtml: `${g.prossimo ? `<p>Prossimo: ${esc(g.prossimo.testo)}, ${esc(quantoManca(g))}.</p>` : ''}
+      ${presi.length ? `<div class="scelte">${presi.map((t) => `<button type="button" class="scelta" data-id="${esc(t.id)}">${esc(t.testo)}</button>`).join('')}</div>` : '<p>Ancora nessuno preso.</p>'}`,
+  });
+  chiudi.foglio.classList.add('sheet-alta');
+  chiudi.foglio.querySelector('.scelte')?.classList.add('lista-ex');
+  chiudi.foglio.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => { chiudi(); foglioDove(presi.find((t) => t.id === b.dataset.id)); }; });
+}
+// Dove e quando è stato preso un traguardo
+function foglioDove(t) {
+  const d = t.dove();
+  const quando = d ? new Date(d.data).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const chiudi = mostraFoglio({
+    titolo: t.testo,
+    corpoHtml: d
+      ? `<div class="tg-dove">${d.riga ? `<p class="tg-riga">${esc(d.riga)}</p>` : ''}<p class="tg-quando">${esc(quando)}</p><p class="muted">${esc(d.titolo)}</p></div>
+         <button type="button" class="btn block" id="tg-apri">Apri l'allenamento</button>`
+      : '<p>Non trovo l\'allenamento con cui l\'hai preso.</p>',
+  });
+  const apri = chiudi.foglio.querySelector('#tg-apri');
+  if (apri) apri.onclick = () => { chiudi(); vai('/storico/' + d.id); };
 }
 
 function statistiche() {
@@ -130,6 +158,7 @@ export function renderProfilo(el) {
   const iniziale = (imp.nome || 'P').trim().charAt(0);
   const st = statistiche();
   const standalone = isStandalone();
+  const gruppiTg = G.traguardi();
   const nHevy = A.tutti().filter((a) => a.origine === 'hevy').length;
 
   el.innerHTML = html`
@@ -144,7 +173,7 @@ export function renderProfilo(el) {
         <p class="profile-name">${nome}</p>
         <div class="profile-stats">
           <div><strong>${st.allenamenti}</strong>Allenamenti</div>
-          <div><strong>${st.oreSettimana} h</strong>Questa settimana</div>
+          <div><strong>${A.conVirgola(st.oreSettimana)} h</strong>Questa settimana</div>
           <div><strong>${st.serie}</strong>Serie</div>
         </div>
       </div>
@@ -152,8 +181,19 @@ export function renderProfilo(el) {
 
     <div class="card" style="margin-top:4px">${bloccoGraficoSettimanale(el, { compatto: true })}</div>
 
+    <h2 class="section-title">I tuoi dati</h2>
+    <div class="grid-2">
+      <button type="button" class="tile" data-vai="/statistiche">${raw(icone.statistiche)}Statistiche</button>
+      <button type="button" class="tile" data-vai="/esercizi">${raw(icone.esercizi)}Esercizi</button>
+      <button type="button" class="tile" data-vai="/misure">${raw(icone.misure)}Misure</button>
+      <button type="button" class="tile" data-vai="/calendario">${raw(icone.calendario)}Calendario</button>
+    </div>
+
     <h2 class="section-title">Costanza</h2>
     ${bloccoCostanza()}
+
+    <h2 class="section-title">Traguardi</h2>
+    ${bloccoTraguardi(gruppiTg)}
 
     <h2 class="section-title">Coach</h2>
     <div class="card">
@@ -162,22 +202,11 @@ export function renderProfilo(el) {
         <button type="button" data-fase="definizione" class="${fase() === 'definizione' ? 'on' : ''}">Definizione</button>
       </div>
       <p class="card-sub" style="margin-top:10px">${fase() === 'massa'
-        ? 'Il coach ti spinge a salire di carico e di ripetizioni appena chiudi il range.'
-        : 'Il coach punta a farti tenere carichi e ripetizioni; propone di salire solo con margine evidente.'}</p>
+        ? 'Il coach ti spinge a salire di carico e di reps appena chiudi il range.'
+        : 'Il coach punta a farti tenere carichi e reps; propone di salire solo con margine evidente.'}</p>
     </div>
 
-    <h2 class="section-title">Traguardi</h2>
-    ${bloccoTraguardi()}
-
-    <h2 class="section-title">Dashboard</h2>
-    <div class="grid-2">
-      <button type="button" class="tile" data-vai="/statistiche">${raw(icone.statistiche)}Statistiche</button>
-      <button type="button" class="tile" data-vai="/esercizi">${raw(icone.esercizi)}Esercizi</button>
-      <button type="button" class="tile" data-vai="/misure">${raw(icone.misure)}Misure</button>
-      <button type="button" class="tile" data-vai="/calendario">${raw(icone.calendario)}Calendario</button>
-    </div>
-
-    <h2 class="section-title">Dati</h2>
+    <h2 class="section-title">Copie e importazione</h2>
     <div class="list">
       <button type="button" class="list-item" id="btn-sync">
         <span class="li-icon">${raw(icone.backup)}</span>
@@ -291,31 +320,7 @@ export function renderProfilo(el) {
   };
 
   el.querySelector('#btn-sync').onclick = () => foglioSync(el);
-  // Tocco su un traguardo: dove e quando l'hai preso, o quanto manca al prossimo
-  const gruppiTg = G.traguardi();
-  el.querySelectorAll('[data-tg]').forEach((b) => {
-    b.onclick = () => {
-      const t = gruppiTg.flatMap((g) => g.presi).find((x) => x.id === b.dataset.tg);
-      if (!t) return;
-      const d = t.dove();
-      const quando = d ? new Date(d.data).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
-      const corpo = d
-        ? `<div class="tg-dove">${d.riga ? `<p class="tg-riga">${esc(d.riga)}</p>` : ''}<p class="tg-quando">${esc(quando)}</p><p class="muted">${esc(d.titolo)}</p></div>
-           <button type="button" class="btn block" id="tg-apri">Apri l'allenamento</button>`
-        : '<p class="muted">Non trovo l\'allenamento con cui l\'hai preso.</p>';
-      const chiudi = mostraFoglio({ titolo: t.testo, corpoHtml: corpo, chiudiTesto: 'Chiudi' });
-      const apri = document.querySelector('.sheet #tg-apri');
-      if (apri) apri.onclick = () => { chiudi(); vai('/storico/' + d.id); };
-    };
-  });
-  el.querySelectorAll('[data-tg-prossimo]').forEach((b) => {
-    b.onclick = () => {
-      const g = gruppiTg.find((x) => x.id === b.dataset.tgProssimo);
-      if (!g || !g.prossimo) return;
-      const unita = g.id.includes('ton') ? 'tonnellate' : g.id === 'kg' ? 'kg' : g.id === 'fila' ? 'settimane' : 'allenamenti';
-      toast(`Ne mancano ${g.prossimo.manca.toLocaleString('it-IT')} ${unita}`, 2600);
-    };
-  });
+  el.querySelectorAll('[data-tg]').forEach((b) => { b.onclick = () => foglioTraguardi(gruppiTg.find((g) => g.id === b.dataset.tg)); });
 
   const fileInput = el.querySelector('#file-importa');
   el.querySelector('#btn-importa').onclick = () => { fileInput.value = ''; fileInput.click(); };

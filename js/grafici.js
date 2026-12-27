@@ -70,7 +70,7 @@ export function graficoLinea({ punti, formatoY = formattaCompatto, altezza = 200
   punti.forEach((p, i) => { out += `<circle cx="${x(i)}" cy="${y(p.valore)}" r="3.5" class="g-punto"><title>${esc(p.etichetta)}: ${esc(formatoY(p.valore))}</title></circle>`; });
   const ogni = Math.max(1, Math.ceil(n / maxEtichette));
   punti.forEach((p, i) => {
-    const vicinoAllaFine = i !== n - 1 && (n - 1 - i) < ogni * 0.6;
+    const vicinoAllaFine = i !== n - 1 && x(n - 1) - x(i) < 72; // l'ultima data ha bisogno di spazio
     if ((i % ogni === 0 && !vicinoAllaFine) || i === n - 1) out += `<text x="${x(i)}" y="${h - 8}" class="g-asse" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${esc(p.etichetta)}</text>`;
   });
   return out + '</svg>';

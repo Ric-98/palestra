@@ -1,9 +1,12 @@
-import { route, avviaRouter } from './router.js';
+import { route, avviaRouter, vai } from './router.js';
 import { richiediPersistenza } from './store.js';
 import { caricaDati } from './dati.js';
 import { caricaStoricoIncluso } from './storico-incluso.js';
 import { avviaBenvenuto } from './benvenuto.js';
 import { inviaPiano } from './sync.js';
+import { inCorso } from './corrente.js';
+import { formattaOrologio } from './allenamenti.js';
+import { ascoltaRiposo, letto } from './timer.js';
 import { renderAllenamento } from './views/allenamento.js';
 import { renderGiorno } from './views/scheda.js';
 import { renderModifica } from './views/modifica.js';
@@ -78,6 +81,7 @@ async function avvia() {
       if (typeof esito === 'function') smonta = esito;
       window.scrollTo(0, 0);
       agganciaTitolo();
+      aggiornaBarraCorso(path);
     };
     const primaVolta = pathPrecedente === null;
     const dPrima = primaVolta ? 0 : profondita(pathPrecedente);
@@ -101,6 +105,25 @@ async function avvia() {
     }
   });
 }
+
+// ---- Allenamento in corso, visto dalle altre schermate ----
+// Nella home c'è già la scheda "Allenamento in corso": lì la riga non serve.
+const barraCorso = document.getElementById('barra-corso');
+barraCorso.onclick = () => vai('/allena');
+function aggiornaBarraCorso(path) {
+  const w = path === '/allena' || path === '/allenamento' ? null : inCorso();
+  barraCorso.hidden = !w;
+  document.body.classList.toggle('con-barra', !!w);
+  if (!w) return;
+  document.getElementById('bc-nome').textContent = (w.modifica ? 'Modifica · ' : '') + w.titolo;
+  tempoBarraCorso();
+}
+function tempoBarraCorso() {
+  if (barraCorso.hidden) return;
+  const t = letto();
+  document.getElementById('bc-tempo').textContent = !t.attivo ? '' : t.restante > 0 ? formattaOrologio(t.restante) : 'riposo finito';
+}
+ascoltaRiposo(tempoBarraCorso);
 
 // ---- Titolo che reagisce allo scorrimento (stile iOS) ----
 // Tirando la pagina oltre l'inizio il titolo grande si allunga un poco (l'elastico è quello di

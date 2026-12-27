@@ -1,7 +1,7 @@
 // Dettaglio di un giorno della scheda (stile "Routine" di Hevy).
-import { html, raw, icone, formattaData } from '../ui.js';
+import { html, raw, icone, conta, formattaData } from '../ui.js';
 import { vai, indietro } from '../router.js';
-import { scheda, giorno, esercizio, espandiSerie } from '../dati.js';
+import { scheda, giorno, esercizio, raggruppaSerie } from '../dati.js';
 import * as A from '../allenamenti.js';
 import { inizia } from './allenamento.js';
 import { stimaDurataVoci } from '../corrente.js';
@@ -18,14 +18,13 @@ export function renderGiorno(el, params) {
       <button type="button" class="btn ghost small" id="btn-modifica">Modifica</button>
     </header>
     <h1 class="page-title" style="font-size:26px">${g.nome}${g.modificato || g.aggiunto ? html` <span class="tag-mod">${g.aggiunto ? 'tuo' : 'modificato'}</span>` : ''}</h1>
-    <p class="muted small" style="margin:4px 0 16px">${s.nome}${g.voltePerSettimana ? ` · ${g.voltePerSettimana} volte a settimana` : ''} · ${(g.esercizi || []).length} esercizi · durata stimata ≈ ${A.formattaDurata(stimaDurataVoci(g.esercizi))}</p>
+    <p class="muted small" style="margin:4px 0 16px">${s.nome}${g.voltePerSettimana ? ` · ${g.voltePerSettimana} volte a settimana` : ''} · ${conta((g.esercizi || []).length, 'esercizio', 'esercizi')} · durata stimata ≈ ${A.formattaDurata(stimaDurataVoci(g.esercizi))}</p>
     <button type="button" class="btn primary block" id="btn-inizia">Inizia allenamento</button>
 
     <h2 class="section-title">Esercizi</h2>
     <div class="stack">
       ${(g.esercizi || []).map((v) => {
         const cat = esercizio(v.ex) || { nome: v.ex, gruppo: '' };
-        const serie = espandiSerie(v.serie);
         const prev = A.precedente(v.ex);
         const migliore = prev ? prev.serie.filter((x) => x.tipo !== 'W').reduce((m, x) => (!m || (x.kg || 0) > (m.kg || 0) ? x : m), null) : null;
         return html`
@@ -37,10 +36,9 @@ export function renderGiorno(el, params) {
               </div>
             </div>
             ${v.nota ? html`<div class="ex-note" style="margin-top:8px">${v.nota}</div>` : ''}
-            <div class="plan-table">
-              <div class="plan-row head"><span>Set</span><span>Reps</span><span>Nota</span></div>
-              ${serie.map((x, i) => html`<div class="plan-row"><span>${i + 1}</span><span>${x.reps}</span><span class="muted">${x.nota || ''}</span></div>`)}
-            </div>
+            <ul class="serie-piano">
+              ${raggruppaSerie(v.serie).map((x) => html`<li><b>${x.n} × ${x.reps}</b>${x.nota ? html` <span>${x.nota}</span>` : ''}</li>`)}
+            </ul>
             ${prev ? html`<p class="muted small" style="margin:10px 0 0">Ultima volta: ${formattaData(new Date(prev.data))}${migliore ? ` · ${migliore.kg !== null && migliore.kg !== undefined ? A.formattaKg(migliore.kg) + ' kg × ' : ''}${migliore.reps}${migliore.kg === null || migliore.kg === undefined ? ' reps' : ''}` : ''}</p>` : ''}
           </div>`;
       })}

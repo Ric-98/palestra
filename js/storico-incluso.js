@@ -3,7 +3,11 @@
 import { store } from './store.js';
 import { salvaMolti } from './allenamenti.js';
 
+// Deve combaciare con "versione" dentro il file: se è già stato unito non si riscarica (213 KB)
+const VERSIONE = '2026-11-04';
+
 export async function caricaStoricoIncluso() {
+  if (store.get('storicoInclusoVersione', '') === VERSIONE) return 0;
   try {
     const res = await fetch('data/storico-hevy.json');
     if (!res.ok) return 0;

@@ -1,9 +1,9 @@
 // Elenco esercizi fatti e progressione del singolo esercizio.
-import { html, raw, icone, formattaData } from '../ui.js';
+import { html, raw, icone, conta, chiediTesto, formattaData } from '../ui.js';
 import { vai, indietro } from '../router.js';
 import { store } from '../store.js';
 import * as A from '../allenamenti.js';
-import { esercizio } from '../dati.js';
+import { esercizio, rinominaEsercizio } from '../dati.js';
 import { graficoLinea, formattaCompatto } from '../grafici.js';
 
 export function renderEsercizi(el) {
@@ -18,16 +18,20 @@ export function renderEsercizi(el) {
     <div class="list" id="lista">
       ${lista.map((r) => html`
         <button type="button" class="list-item" data-ex="${r.exId}" data-nome="${r.nome.toLowerCase()}">
-          <span class="li-body"><div class="li-title">${r.nome}</div><div class="li-sub">${r.sessioni} sessioni · ultima ${formattaData(new Date(r.ultima), { day: 'numeric', month: 'short' })}${r.kgMax ? ` · max ${A.formattaKg(r.kgMax)} kg` : ''}</div></span>
+          <span class="li-body"><div class="li-title">${r.nome}</div><div class="li-sub">${conta(r.sessioni, 'sessione', 'sessioni')} · ultima ${formattaData(new Date(r.ultima), { day: 'numeric', month: 'short' })}${r.kgMax ? ` · max ${A.formattaKg(r.kgMax)} kg` : ''}</div></span>
           <span class="li-right">${raw(icone.chevron)}</span>
         </button>`)}
       ${lista.length ? '' : html`<div class="list-item"><span class="li-body"><div class="li-sub">Nessun esercizio registrato ancora.</div></span></div>`}
     </div>
+    <p class="muted nessuno" id="nessuno" hidden>Nessun esercizio trovato tra quelli che hai fatto.</p>
   `.toString();
   el.querySelector('#btn-back').onclick = () => indietro('/profilo');
   el.querySelector('#cerca').oninput = (ev) => {
     const q = ev.target.value.trim().toLowerCase();
-    el.querySelectorAll('[data-ex]').forEach((b) => { b.hidden = q && !b.dataset.nome.includes(q); });
+    let visti = 0;
+    el.querySelectorAll('[data-ex]').forEach((b) => { b.hidden = !!q && !b.dataset.nome.includes(q); if (!b.hidden) visti++; });
+    el.querySelector('#nessuno').hidden = !q || visti > 0;
+    el.querySelector('#lista').hidden = !!q && !visti;
   };
   el.querySelectorAll('[data-ex]').forEach((b) => { b.onclick = () => vai('/esercizio/' + encodeURIComponent(b.dataset.ex)); });
 }
@@ -49,14 +53,14 @@ export function renderEsercizio(el, params) {
       <header class="page-head">
         <button type="button" class="icon-btn" id="btn-back" aria-label="Indietro">${raw(icone.indietro)}</button>
         <div class="muted">Esercizio</div>
-        <span style="width:44px"></span>
+        ${cat && cat.mio ? html`<button type="button" class="icon-btn" id="btn-rinomina" aria-label="Rinomina">${raw(icone.matita)}</button>` : html`<span style="width:44px"></span>`}
       </header>
       <h1 class="page-title" style="font-size:24px">${nome}</h1>
-      <p class="muted small" style="margin:4px 0 14px">${cat ? cat.gruppo + ' · ' : ''}${storico.length} sessioni</p>
+      <p class="muted small" style="margin:4px 0 14px">${cat ? cat.gruppo + ' · ' : ''}${conta(storico.length, 'sessione', 'sessioni')}</p>
       <div class="grid-2">
         <div class="card stat"><span>Peso massimo</span><strong>${rec.kgMax ? A.formattaKg(rec.kgMax) + ' kg' : '—'}</strong></div>
         <div class="card stat"><span>1RM stimato</span><strong>${rec.rmMax ? Math.round(rec.rmMax) + ' kg' : '—'}</strong></div>
-        <div class="card stat"><span>Miglior set</span><strong>${rec.volumeSetMax ? formattaCompatto(rec.volumeSetMax) + ' kg' : '—'}</strong></div>
+        <div class="card stat"><span>Miglior serie</span><strong>${rec.volumeSetMax ? formattaCompatto(rec.volumeSetMax) + ' kg' : '—'}</strong></div>
         <div class="card stat"><span>Ultima volta</span><strong>${storico[0] ? formattaData(new Date(storico[0].data), { day: 'numeric', month: 'short' }) : '—'}</strong></div>
       </div>
       <h2 class="section-title">Progressione</h2>
@@ -75,6 +79,11 @@ export function renderEsercizio(el, params) {
       </div>
     `.toString();
     el.querySelector('#btn-back').onclick = () => indietro('/esercizi');
+    const rinomina = el.querySelector('#btn-rinomina');
+    if (rinomina) rinomina.onclick = async () => {
+      const v = await chiediTesto({ titolo: 'Nome dell\'esercizio', valore: cat.nome });
+      if (v) { rinominaEsercizio(exId, v); renderEsercizio(el, params); }
+    };
     el.querySelectorAll('[data-metrica]').forEach((b) => { b.onclick = () => { store.set('prefEsercizio', b.dataset.metrica); disegna(); }; });
     el.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => vai('/storico/' + b.dataset.id); });
     window.scrollTo(0, y);

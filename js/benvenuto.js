@@ -16,9 +16,9 @@ export function mostraBenvenuto({ forza = false } = {}) {
   el.innerHTML = `
     <div class="bv-figura">${FIGURA}</div>
     <div class="bv-testo">
-      <p class="bv-riga bv-1">Ben arrivato in palestra, <b>${nome.replace(/[<>&]/g, '')}</b>.</p>
+      <p class="bv-riga bv-1">Eccoti, <b>${nome.replace(/[<>&]/g, '')}</b>.</p>
       <p class="bv-riga bv-2">Anche oggi si fotte il comfort.</p>
-      <p class="bv-riga bv-3">Buon allenamento.</p>
+      <p class="bv-riga bv-3">Buona giornata.</p>
     </div>
     <p class="bv-chiudi">tocca per continuare</p>`;
   document.body.appendChild(el);

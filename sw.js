@@ -1,5 +1,5 @@
 // Service worker: cache versionata dell'app, aggiornamento automatico.
-const VERSION = '2026-12-20.1947';
+const VERSION = '2026-12-27.0322';
 const CACHE = 'palestra-' + VERSION;
 const ASSETS = [
   './',
@@ -25,6 +25,7 @@ const ASSETS = [
   './js/sync.js',
   './js/views/allenamento.js',
   './js/views/scheda.js',
+  './js/views/scegli.js',
   './js/views/modifica.js',
   './js/views/allena.js',
   './js/views/storico.js',
@@ -37,7 +38,6 @@ const ASSETS = [
   './js/views/misure.js',
   './js/views/calendario.js',
   './data/esercizi.json',
-  './data/storico-hevy.json',
   './data/schede.json',
   './data/diete.json',
   './data/conversioni.json',

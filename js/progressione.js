@@ -5,9 +5,15 @@
 //   del range della scheda (basta toccarlo, non superarlo) e nessuna è sopra RPE 9.
 //   Dopo l'aumento si riparte dal fondo del range.
 // - Se tutte le serie con RPE segnato erano a RPE 7 o meno: salto doppio.
+// - Range chiuso ma con qualche serie sopra RPE 9: si riconferma, senza ancora salire.
 // - Dentro il range: stesso carico, una rep in più sulle serie rimaste sotto il massimo.
+//   Con due o più serie a RPE 10 basta una rep in più su una serie sola.
 // - Serie che calano (prima piena, ultime sotto il minimo): stesso carico, obiettivo tenere.
-// - Sotto il minimo o RPE 10 su più serie: si tiene il carico, frase di sostegno.
+// - Una serie sola sotto il minimo: stesso carico, una rep in più su quella.
+// - Almeno metà delle serie sotto il minimo: si tiene il carico, frase di sostegno. L'RPE 10 da
+//   solo non è una giornata storta: Riccardo si allena a cedimento (dicembre 2026).
+// - Una serie rimasta sotto il suo minimo non sale di carico, e non si chiedono mai meno
+//   ripetizioni di quelle già fatte allo stesso carico.
 // - Fermo da 3 sedute sullo stesso carico (in massa): prova il salto più piccolo.
 // - Fase (Profilo): in massa si spinge; in definizione la vittoria è tenere, l'aumento si
 //   propone solo con margine evidente (RPE massimo 8) e un calo entro il 5% conta come tenuta.
@@ -28,7 +34,7 @@ export function range(target) {
   return null;
 }
 
-const num = (x) => Number(String(x ?? '').replace(',', '.'));
+const { num } = A;
 const allenanti = (serie) => (serie || []).filter((s) => s.fatto !== false && (s.tipo || 'N') !== 'W' && num(s.reps) > 0);
 const arrotonda = (kg, unita) => Math.round(kg / unita) * unita;
 const fmt = (kg) => A.formattaKg(Math.round(kg * 100) / 100);
@@ -97,19 +103,28 @@ function aumentiTenuti(lista) {
   return { n, ok };
 }
 
-// Frase scelta in modo stabile per esercizio e giorno (non cambia a ogni ridisegno)
-function scegli(frasi, chiave) {
+// Frase scelta in modo stabile per esercizio e giorno (non cambia a ogni ridisegno).
+// usate: frasi già dette oggi. Se sono finite torna '' e al loro posto va l'obiettivo in numeri.
+function scegli(frasi, chiave, usate = null) {
   let h = 0;
   for (const c of chiave) h = (h * 31 + c.charCodeAt(0)) | 0;
-  return frasi[Math.abs(h) % frasi.length];
+  const da = Math.abs(h) % frasi.length;
+  for (let k = 0; k < frasi.length; k++) {
+    const f = frasi[(da + k) % frasi.length];
+    if (usate && usate.has(f)) continue;
+    if (usate) usate.add(f);
+    return f;
+  }
+  return '';
 }
+const soloNumeri = (serie) => 'Obiettivo: ' + serie.map((s) => `${fmt(s.kg)} × ${s.reps}`).join(' · ');
 const riempi = (t, v) => t.replace(/\{(\w+)\}/g, (_, k) => (v[k] ?? ''));
 
 const FRASI = {
   sali: [
     'Range chiuso in tutte le serie. Oggi {kg} kg: sono tuoi.',
     'Il carico della volta scorsa ti sta stretto. Si passa a {kg} kg.',
-    'Hai finito le ripetizioni, non la forza. {kg} kg e si riparte da {min}.',
+    'Hai finito le reps, non la forza. {kg} kg e si riparte da {min}.',
     'Tutte le serie al massimo. Oggi {kg} kg, senza pensarci troppo.',
   ],
   saliFiducia: [
@@ -128,16 +143,30 @@ const FRASI = {
     'Sei in definizione e tieni {kg} kg pieni. Questo è vincere.',
   ],
   reps: [
-    'Stesso carico, ma oggi ogni serie prende una rep in più. Non accontentarti.',
+    'Stesso carico, ma oggi una rep in più dove manca. Non accontentarti.',
     '{kg} kg ancora: porta tutte le serie a {max}, poi si sale.',
     'Sei a un passo dal salto: chiudi il range e i {kg} kg diventano {kgSu}.',
   ],
+  conferma: [
+    'Range chiuso, ma al limite. Rifallo con un filo di margine e i {kg} kg diventano {kgSu}.',
+    'Le reps ci sono tutte. Confermale a {kg} kg, poi si sale.',
+  ],
+  limite: [
+    'Tutto nel range, spingendo al massimo. {kg} kg ancora: basta una rep in più.',
+    'Così si costruisce. Stesso carico, una rep in più su una serie.',
+    'Hai dato tutto e sei nel range. Oggi strappane una in più.',
+  ],
   repsDef: [
-    'Tieni {kg} kg e porta a casa le ripetizioni. In definizione conta questo.',
+    'Tieni {kg} kg e porta a casa le reps. In definizione conta questo.',
   ],
   calo: [
     'La prima serie era piena, le ultime sono calate. Oggi tieni il ritmo fino in fondo.',
     'Stesso carico: l\'obiettivo è portare anche l\'ultima serie dentro il range.',
+  ],
+  unaSotto: [
+    'Una serie è rimasta sotto il range. Stesso carico: oggi rientra anche quella.',
+    'Ci sei quasi: {kg} kg e una rep in più sulla serie rimasta corta.',
+    'Manca poco per avere tutte le serie nel range. Stesso carico, chiudi quella rimasta indietro.',
   ],
   sotto: [
     'La volta scorsa è stata dura. Stesso carico, testa bassa e si riprende.',
@@ -161,13 +190,13 @@ const FRASI = {
 // Consiglio per un esercizio del registro (e = esercizio con le serie pianificate).
 // Ritorna null se non c'è niente da dire. serie[] ha un suggerimento {kg, reps} per ogni
 // serie allenante, nell'ordine.
-export function consiglio(e, escludiId = null) {
+export function consiglio(e, escludiId = null, usate = null) {
   const lista = sedute(e.exId, escludiId);
   const f = fase();
   const pianificate = (e.serie || []).filter((s) => (s.tipo || 'N') !== 'W');
   const r = pianificate.map((s) => range(s.target));
   const chiave = e.exId + new Date().toDateString();
-  if (!lista.length) return { tipo: 'nuovo', testo: scegli(FRASI.nuovo, chiave), serie: [] };
+  if (!lista.length) return { tipo: 'nuovo', testo: scegli(FRASI.nuovo, chiave, usate), serie: [] };
 
   const ult = lista[0].serie;
   const kgRef = Math.max(...ult.map((s) => num(s.kg) || 0));
@@ -205,56 +234,75 @@ export function consiglio(e, escludiId = null) {
 
   const v = { kg: fmt(kgRef), min: minRange, max: maxRange, kgSu: fmt(arrotonda(kgRef + p, unita)) };
   let tipo, testo, serie;
-  const stesse = (aggiungi) => confronti.map((c) => ({
+  // aggiungi(c, j): la serie j prende una rep in più rispetto alla volta scorsa
+  const stesse = (aggiungi) => confronti.map((c, j) => ({
     kg: num(c.s.kg) || kgRef,
-    reps: c.rr ? Math.min(c.rr.max, Math.max(c.rr.min, c.reps + (aggiungi && c.reps < c.rr.max ? 1 : 0))) : c.reps,
+    reps: c.reps + (aggiungi(c, j) ? 1 : 0),
   }));
-  // ogni serie sale del salto partendo dal suo carico (le serie scaricate restano più leggere)
-  const salite = (salto) => confronti.map((c) => ({ kg: arrotonda((num(c.s.kg) || kgRef) + salto, unita), reps: c.rr ? c.rr.min : c.reps }));
+  const nessuna = () => false;
+  const sottoMax = (c) => !!c.rr && c.reps < c.rr.max;
+  const sottoIlMinimo = (c) => !!c.rr && c.reps < c.rr.min;
+  // ogni serie sale del salto partendo dal suo carico (le serie scaricate restano più leggere);
+  // quella rimasta sotto il suo minimo tiene il carico e cerca una rep in più
+  const salite = (salto) => confronti.map((c) => (sottoIlMinimo(c)
+    ? { kg: num(c.s.kg) || kgRef, reps: c.reps + 1 }
+    : { kg: arrotonda((num(c.s.kg) || kgRef) + salto, unita), reps: c.rr ? c.rr.min : c.reps }));
+  const parla = (frasi, serieOggi) => riempi(scegli(frasi, chiave, usate) || soloNumeri(serieOggi), v);
 
   // Esercizio fermo da più di 3 settimane (o con la scheda nuova): niente giudizi, si riparte
   const settimane = Math.floor((Date.now() - new Date(lista[0].data)) / (7 * 86400000));
   if (settimane >= 3) {
     v.settimane = settimane;
-    return { tipo: 'ripresa', testo: riempi(scegli(FRASI.ripresa, chiave), v), serie: stesse(false), passo: p, trend: null, fase: f };
+    const come = stesse(nessuna);
+    return { tipo: 'ripresa', testo: parla(FRASI.ripresa, come), serie: come, passo: p, trend: null, fase: f };
   }
 
   if (tuttiAlMax && nessunoSopra9) {
     const salta = (f === 'massa' && tuttiFacili) ? p * 2 : p;
     const kgNuovo = arrotonda(kgRef + salta, unita);
     if (f === 'definizione' && !(rpeMax !== null && rpeMax <= 8)) {
-      tipo = 'tieni'; testo = scegli(FRASI.tieniDef, chiave); serie = stesse(false);
+      tipo = 'tieni'; serie = stesse(nessuna); testo = parla(FRASI.tieniDef, serie);
     } else {
       tipo = salta > p ? 'doppio' : 'sali';
       v.kg = fmt(kgNuovo);
       const fid = aumentiTenuti(lista);
       let pool = f === 'definizione' ? FRASI.saliDef : tipo === 'doppio' ? FRASI.doppio : FRASI.sali;
       if (tipo === 'sali' && f === 'massa' && fid.n >= 2 && fid.ok / fid.n >= 0.7) { pool = FRASI.saliFiducia; v.n = fid.n; }
-      testo = riempi(scegli(pool, chiave), v);
       serie = salite(salta);
+      testo = parla(pool, serie);
       return { tipo, testo, serie, kgNuovo, passo: p, trend, fase: f };
     }
-  } else if (sottoMin >= Math.ceil(conRange.length / 2) || rpe10 >= 2) {
-    tipo = 'sotto'; serie = stesse(false);
-    testo = riempi(scegli(f === 'definizione' ? FRASI.sottoDef : FRASI.sotto, chiave), v);
+  } else if (sottoMin >= Math.ceil(conRange.length / 2)) {
+    tipo = 'sotto'; serie = stesse(sottoIlMinimo);
+    testo = parla(f === 'definizione' ? FRASI.sottoDef : FRASI.sotto, serie);
   } else if (primaPiena && sottoMin > 0) {
-    tipo = 'calo'; serie = stesse(true);
-    testo = riempi(scegli(FRASI.calo, chiave), v);
+    tipo = 'calo'; serie = stesse(sottoMax);
+    testo = parla(FRASI.calo, serie);
   } else if (fermo && f === 'massa') {
     tipo = 'fermo'; v.n = fermo;
     const kgNuovo = arrotonda(kgRef + piccolo, unita);
     v.kgSu = fmt(kgNuovo);
     serie = salite(piccolo);
-    testo = riempi(scegli(FRASI.fermo, chiave), v);
+    testo = parla(FRASI.fermo, serie);
     return { tipo, testo, serie, kgNuovo, passo: p, trend, fase: f };
+  } else if (tuttiAlMax && f === 'massa') {
+    tipo = 'conferma'; serie = stesse(nessuna);
+    testo = parla(FRASI.conferma, serie);
+  } else if (sottoMin > 0 && f === 'massa') {
+    tipo = 'calo'; serie = stesse(sottoIlMinimo);
+    testo = parla(FRASI.unaSotto, serie);
+  } else if (rpe10 >= 2 && f === 'massa') {
+    const prima = confronti.findIndex(sottoMax);
+    tipo = 'limite'; serie = stesse((c, j) => j === prima);
+    testo = parla(FRASI.limite, serie);
   } else {
-    tipo = 'reps'; serie = stesse(true);
-    testo = riempi(scegli(f === 'definizione' ? FRASI.repsDef : FRASI.reps, chiave), v);
+    tipo = 'reps'; serie = stesse(sottoMax);
+    testo = parla(f === 'definizione' ? FRASI.repsDef : FRASI.reps, serie);
   }
-  if (testo) testo = riempi(testo, v);
   return { tipo, testo, serie, passo: p, trend, fase: f };
 }
 
+const del = (n) => (n === 8 || n === 11 || (n >= 80 && n < 90) ? `dell'${n}` : `del ${n}`);
 // Riga sotto la frase: l'andamento del massimale stimato nell'ultimo mese circa
 export function testoAndamento(c) {
   if (!c || c.trend === null || c.trend === undefined) return '';
@@ -263,8 +311,9 @@ export function testoAndamento(c) {
     if (c.trend >= -5) return 'Massimale stimato tenuto nell\'ultimo mese.';
     return `Massimale stimato ${c.trend}% nell'ultimo mese: in definizione ci sta.`;
   }
-  if (c.trend >= 2) return `Qui sei salito del ${c.trend}% nell'ultimo mese.`;
-  if (c.trend <= -3) return `Ultimo mese ${c.trend}%: oggi si inverte la rotta.`;
+  // La seconda riga non deve contraddire la prima
+  if (c.trend >= 2) return c.tipo === 'sotto' || c.tipo === 'calo' ? `Nell'ultimo mese però sei salito ${del(c.trend)}%.` : `Qui sei salito ${del(c.trend)}% nell'ultimo mese.`;
+  if (c.trend <= -3 && !['sali', 'doppio', 'fermo', 'conferma'].includes(c.tipo)) return `Ultimo mese ${c.trend}%: oggi si inverte la rotta.`;
   return '';
 }
 

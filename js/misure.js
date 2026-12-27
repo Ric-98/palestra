@@ -3,12 +3,13 @@ import { store } from './store.js';
 import { nuovoId } from './allenamenti.js';
 
 export const CAMPI = [
-  { id: 'peso', nome: 'Peso', unita: 'kg' },
-  { id: 'vita', nome: 'Vita', unita: 'cm' },
-  { id: 'petto', nome: 'Petto', unita: 'cm' },
-  { id: 'fianchi', nome: 'Fianchi', unita: 'cm' },
-  { id: 'braccio', nome: 'Braccio', unita: 'cm' },
-  { id: 'coscia', nome: 'Coscia', unita: 'cm' },
+  // min e max: limiti plausibili, fermano gli errori di battitura (8500 kg invece di 85,00)
+  { id: 'peso', nome: 'Peso', unita: 'kg', min: 30, max: 250 },
+  { id: 'vita', nome: 'Vita', unita: 'cm', min: 40, max: 200 },
+  { id: 'petto', nome: 'Petto', unita: 'cm', min: 50, max: 200 },
+  { id: 'fianchi', nome: 'Fianchi', unita: 'cm', min: 50, max: 200 },
+  { id: 'braccio', nome: 'Braccio', unita: 'cm', min: 15, max: 80 },
+  { id: 'coscia', nome: 'Coscia', unita: 'cm', min: 25, max: 120 },
 ];
 
 export function tutte() {
