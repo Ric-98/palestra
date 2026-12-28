@@ -130,6 +130,9 @@ export function applicaBackup(obj) {
   store.clear();
   for (const [k, v] of Object.entries(obj.dati)) if (!SOLO_QUI.includes(k)) store.set(k, v);
   for (const [k, v] of tenere) store.set(k, v);
+  // Senza base e sha la prossima copia su GitHub unisce, invece di cancellare ciò che qui manca
+  const st = store.get('syncStato', null);
+  if (st) store.set('syncStato', { ...st, base: undefined, sha: undefined });
 }
 
 export function riassuntoBackup(obj) {

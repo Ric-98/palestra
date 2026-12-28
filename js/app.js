@@ -3,7 +3,7 @@ import { richiediPersistenza } from './store.js';
 import { caricaDati } from './dati.js';
 import { caricaStoricoIncluso } from './storico-incluso.js';
 import { avviaBenvenuto } from './benvenuto.js';
-import { inviaPiano } from './sync.js';
+import { inviaPiano, aggiornaPiano, quandoArrivanoDati } from './sync.js';
 import { aggiornaCorse } from './corse.js';
 import { conta, toast } from './ui.js';
 import { inCorso } from './corrente.js';
@@ -153,18 +153,22 @@ function aggiornaTitolo() {
 window.addEventListener('scroll', () => { if (!rafTitolo) rafTitolo = requestAnimationFrame(aggiornaTitolo); }, { passive: true });
 
 // Copia su GitHub: all'apertura, quando torna la rete e quando l'app va in secondo piano
-setTimeout(inviaPiano, 4000);
-window.addEventListener('online', inviaPiano);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') inviaPiano(); else cercaCorse(); });
+setTimeout(aggiornaPiano, 4000);
+window.addEventListener('online', aggiornaPiano);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') inviaPiano(); else { cercaCorse(); aggiornaPiano(); } });
+quandoArrivanoDati(ridisegnaSePossibile); // allenamenti fatti su un altro dispositivo
 
 // Corse inserite da Claude: si cercano all'apertura e ogni volta che si torna nell'app.
 // La schermata si ridisegna solo dove si vedono, mai durante un allenamento o una modifica.
 const CON_CORSE = ['/allenamento', '/storico', '/profilo', '/calendario', '/statistiche'];
+function ridisegnaSePossibile() {
+  if (CON_CORSE.includes(pathPrecedente) && !document.querySelector('.sheet-backdrop')) window.dispatchEvent(new Event('hashchange'));
+}
 async function cercaCorse() {
   try {
     const { nuove, aggiornate } = await aggiornaCorse();
     if (!nuove && !aggiornate) return;
-    if (CON_CORSE.includes(pathPrecedente) && !document.querySelector('.sheet-backdrop')) window.dispatchEvent(new Event('hashchange'));
+    ridisegnaSePossibile();
     toast(nuove ? conta(nuove, 'corsa aggiunta allo storico', 'corse aggiunte allo storico') : 'Corsa aggiornata', 3000);
     inviaPiano();
   } catch (e) { console.warn('corse', e); }

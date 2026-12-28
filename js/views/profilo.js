@@ -24,11 +24,11 @@ function foglioSync(el) {
   const ridisegna = () => { const y = window.scrollY; renderProfilo(el); window.scrollTo(0, y); };
   const collegata = S.attivo();
   const corpo = collegata
-    ? `<p class="muted" style="margin:0 0 12px">Dopo ogni allenamento i dati vengono copiati nel repository privato ${S.REPO}. La chiave resta solo su questo telefono.</p>
+    ? `<p class="muted" style="margin:0 0 12px">I dati vengono uniti con la copia nel repository privato ${S.REPO}, a ogni apertura e dopo ogni allenamento. La chiave resta solo su questo dispositivo.</p>
        <button type="button" class="btn block" id="sy-invia">Invia ora</button>
        <button type="button" class="btn block" id="sy-ripristina" style="margin-top:8px">Ripristina da GitHub</button>
        <button type="button" class="btn block" id="sy-scollega" style="margin-top:8px">Scollega</button>`
-    : `<p class="muted" style="margin:0 0 12px">Incolla la chiave di accesso creata su GitHub (inizia con github_pat_). Funziona solo con il repository privato ${S.REPO}.</p>
+    : `<p class="muted" style="margin:0 0 12px">Incolla la chiave di accesso creata su GitHub (inizia con github_pat_). Funziona solo con il repository privato ${S.REPO}. I dati salvati lì vengono scaricati e uniti a quelli di questo dispositivo.</p>
        <input type="password" id="sy-chiave" class="input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" style="width:100%;box-sizing:border-box">
        <button type="button" class="btn primary block" id="sy-salva" style="margin-top:10px">Collega</button>`;
   const chiudi = mostraFoglio({ titolo: 'Copia su GitHub', corpoHtml: corpo, chiudiTesto: 'Chiudi' });
@@ -41,8 +41,9 @@ function foglioSync(el) {
       try {
         await S.provaChiave(t);
         store.set('syncToken', t);
-        await S.invia({ forza: true });
-        chiudi(); toast('Collegata: dati copiati su GitHub', 3000); ridisegna();
+        store.remove('syncStato'); // collegamento nuovo: prima arrivano i dati da GitHub, poi si invia
+        await S.invia({ leggi: true });
+        chiudi(); toast(`Collegata: ${conta(A.tutti().length, 'allenamento', 'allenamenti')} su questo dispositivo`, 3000); ridisegna();
       } catch (e) { q('sy-salva').disabled = false; toast(e.message, 3500); }
     };
     return;
@@ -58,7 +59,7 @@ function foglioSync(el) {
     const r = riassuntoBackup(obj);
     const ok = await conferma({
       titolo: 'Ripristinare da GitHub?',
-      testo: `Copia del ${r.creato ? r.creato.toLocaleString('it-IT') : '?'}: ${r.allenamenti} allenamenti, ${r.misure} misure. I dati attuali sul telefono verranno sostituiti.`,
+      testo: `Copia del ${r.creato ? r.creato.toLocaleString('it-IT') : '?'}: ${r.allenamenti} allenamenti, ${r.misure} misure. I dati attuali sul telefono verranno sostituiti; alla copia successiva tornano quelli che mancano.`,
       ok: 'Ripristina', pericoloso: true,
     });
     if (!ok) return;
