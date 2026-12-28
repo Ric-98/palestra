@@ -34,6 +34,7 @@ const ASSETS = [
   './js/views/alimentazione.js',
   './js/views/dieta.js',
   './js/views/convertitore.js',
+  './js/views/corsa.js',
   './js/views/profilo.js',
   './js/views/statistiche.js',
   './js/views/esercizi.js',

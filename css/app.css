@@ -967,6 +967,14 @@ body.con-barra .toast { bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 80px
 /* Corse */
 .corsa-blocchi .plan-row { grid-template-columns: 1.3fr 1fr 1fr 1fr; font-variant-numeric: tabular-nums; }
 .corsa-blocchi .plan-row span + span { text-align: right; }
+.corsa-piano .plan-row { grid-template-columns: 64px 1fr; }
+.corsa-piano .piano { color: var(--text-2); }
+.corsa-num { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--text-2); }
+.corsa-num.ora { border-color: var(--accent); color: var(--accent); }
+.corsa-num.fatta { border-color: transparent; background: var(--oro-tinta); color: var(--accent); }
+.corsa-num svg { width: 14px; height: 14px; }
+.corsa-regole { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
+.corsa-regole li + li { margin-top: 6px; }
 .corsa-blocchi .piano { color: var(--text-2); }
 .corsa-zone .plan-row { grid-template-columns: 56px 1fr 48px 76px; align-items: center; font-variant-numeric: tabular-nums; }
 .corsa-zone .plan-row span + span { text-align: right; }

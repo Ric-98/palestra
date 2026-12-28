@@ -12,6 +12,15 @@ i campi di "corsa" tranne durata e distanza):
     "km":   [ { "durata": "7:30", "passo": "7:30", "bpm": 145 } ],
     "zone": [ { "zona": 2, "durata": "12:00", "da": 139, "a": 150 } ] } }
 
+In "corsa" può esserci anche "seduta": l'id della seduta del piano che la corsa completa.
+
+Il piano sta nello stesso file:  aggiungi-corsa.py --piano piano.json [--scrivi]
+{ "titolo": "", "obiettivo": "", "zona": {"da": 139, "a": 150}, "regole": [""],
+  "sedute": [ { "id": "s1", "titolo": "", "ritmo": "", "nota": "", "blocchi": [
+    { "tipo": "camminata", "min": 5 },
+    { "ripeti": 4, "tratti": [ { "tipo": "corsa", "min": 5 }, { "tipo": "camminata", "min": 2 } ] } ] } ] }
+Gli id delle sedute già fatte non si cambiano e non si tolgono: le corse ci puntano.
+
 Tocca solo corse.json e solo la corsa con lo stesso inizio: le altre voci restano identiche.
 """
 import base64, json, subprocess, sys
@@ -49,7 +58,7 @@ def prepara(v):
     if inizio > datetime.now(inizio.tzinfo):
         raise ValueError("la corsa è nel futuro")
     c = tratto(v["corsa"])
-    ignoti = set(c) - {"durataSec", "passoSec", "distanzaM", "blocchi", "km", "zone", *NUMERI}
+    ignoti = set(c) - {"durataSec", "passoSec", "distanzaM", "blocchi", "km", "zone", "seduta", *NUMERI}
     if ignoti:
         raise ValueError(f"campi sconosciuti: {sorted(ignoti)}")
     for k in ("blocchi", "km", "zone"):
@@ -116,8 +125,52 @@ def unisci(corse, voce):
     return sorted([x for x in corse if x["id"] != voce["id"]] + [voce], key=lambda x: x["id"])
 
 
+def scrivi(dati, sha, messaggio):
+    testo = json.dumps(dati, ensure_ascii=False, indent=1)
+    corpo = {"message": messaggio, "content": base64.b64encode(testo.encode()).decode()}
+    if sha:
+        corpo["sha"] = sha  # se il file è cambiato nel frattempo GitHub rifiuta
+    r = gh("-X", "PUT", URL, "--input", "-", dati=json.dumps(corpo))
+    if r.returncode:
+        sys.exit("Scrittura non riuscita: " + r.stderr.strip())
+    if leggi()[0] != dati:
+        sys.exit("Scritto, ma rileggendo il file non corrisponde: controlla a mano")
+    print("Scritto e ricontrollato.")
+
+
+def controlla_piano(p, corse):
+    err = []
+    ids = [s.get("id") for s in p.get("sedute", [])]
+    if not p.get("titolo") or not ids:
+        return ["servono titolo e sedute"]
+    if len(set(ids)) != len(ids) or not all(ids):
+        err.append("id delle sedute mancanti o ripetuti")
+    for s in p["sedute"]:
+        tratti = [t for b in s.get("blocchi", []) for t in b.get("tratti", [b])]
+        if not s.get("titolo") or not tratti or any(t.get("tipo") not in ("corsa", "camminata") or not t.get("min", 0) > 0 for t in tratti):
+            err.append(f"seduta {s.get('id')}: servono titolo e blocchi validi")
+    err += [f"manca la seduta {c['corsa']['seduta']}, già fatta con {c['id']}" for c in corse if c["corsa"].get("seduta") and c["corsa"]["seduta"] not in ids]
+    return err
+
+
+def main_piano(percorso):
+    piano = json.load(open(percorso, encoding="utf-8"))
+    dati, sha = leggi()
+    err = controlla_piano(piano, dati["corse"])
+    if err:
+        sys.exit("Il piano non va bene:\n- " + "\n- ".join(err))
+    print(f"Piano «{piano['titolo']}», {len(piano['sedute'])} sedute; corse invariate: {len(dati['corse'])}")
+    if "--scrivi" not in sys.argv:
+        print("Prova: non ho scritto nulla. Per scrivere aggiungi --scrivi.")
+        return
+    dati["piano"] = piano
+    scrivi(dati, sha, "Piano di corsa")
+
+
 def main():
     args = [a for a in sys.argv[1:] if a != "--scrivi"]
+    if len(args) == 2 and args[0] == "--piano":
+        return main_piano(args[1])
     if len(args) != 1:
         sys.exit(__doc__)
     voce = prepara(json.load(open(args[0], encoding="utf-8")))
@@ -125,6 +178,9 @@ def main():
     if err:
         sys.exit("I numeri non tornano, ricontrolla gli screenshot:\n- " + "\n- ".join(err))
     dati, sha = leggi()
+    seduta = voce["corsa"].get("seduta")
+    if seduta and seduta not in [s["id"] for s in dati.get("piano", {}).get("sedute", [])]:
+        sys.exit(f"La seduta {seduta} non è nel piano")
     gia = next((x for x in dati["corse"] if x["id"] == voce["id"]), None)
     print(json.dumps(voce, ensure_ascii=False, indent=1))
     if gia == voce:
@@ -135,16 +191,7 @@ def main():
         print("Prova: non ho scritto nulla. Per scrivere aggiungi --scrivi.")
         return
     dati["corse"] = unisci(dati["corse"], voce)
-    testo = json.dumps(dati, ensure_ascii=False, indent=1)
-    corpo = {"message": f"{'Corretta' if gia else 'Aggiunta'} {voce['id']}", "content": base64.b64encode(testo.encode()).decode()}
-    if sha:
-        corpo["sha"] = sha  # se il file è cambiato nel frattempo GitHub rifiuta
-    r = gh("-X", "PUT", URL, "--input", "-", dati=json.dumps(corpo))
-    if r.returncode:
-        sys.exit("Scrittura non riuscita: " + r.stderr.strip())
-    if leggi()[0] != dati:
-        sys.exit("Scritto, ma rileggendo il file non corrisponde: controlla a mano")
-    print("Scritto e ricontrollato.")
+    scrivi(dati, sha, f"{'Corretta' if gia else 'Aggiunta'} {voce['id']}")
 
 
 if __name__ == "__main__":

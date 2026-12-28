@@ -14,6 +14,19 @@ export const eCorsa = A.eCorsa;
 export const formattaKm = (m) => (m / 1000).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' km';
 export const formattaPasso = (sec) => `${Math.floor(Math.round(sec) / 60)}'${String(Math.round(sec) % 60).padStart(2, '0')}"`;
 export const passo = (c) => c.passoSec || c.durataSec / (c.distanzaM / 1000);
+// Passo medio dei soli tratti di corsa, senza le camminate
+export function passoInCorsa(a) {
+  const b = (a.corsa.blocchi || []).filter((x) => x.tipo === 'corsa');
+  const metri = b.reduce((m, x) => m + x.distanzaM, 0);
+  return metri ? b.reduce((m, x) => m + x.durataSec, 0) / (metri / 1000) : 0;
+}
+export const collegata = () => attivo();
+// Piano di corsa: { titolo, obiettivo, zona: {da, a}, regole: [], sedute: [{ id, titolo, blocchi, ritmo, nota }] }
+// Una seduta è fatta quando una corsa porta il suo id in corsa.seduta.
+export function piano() {
+  const p = store.get('pianoCorsa', null);
+  return p && Array.isArray(p.sedute) && p.sedute.length ? p : null;
+}
 export function riassunto(a) {
   const c = a.corsa;
   return `${A.formattaDurata(c.durataSec)} · ${formattaKm(c.distanzaM)} · ${formattaPasso(passo(c))} /km`;
@@ -56,8 +69,13 @@ export function eliminaCorsa(id) {
 
 let ultimoControllo = 0;
 export async function aggiornaCorse() {
-  if (!attivo() || !navigator.onLine || Date.now() - ultimoControllo < 30000) return { nuove: 0, aggiornate: 0 };
+  const niente = { nuove: 0, aggiornate: 0, pianoNuovo: false };
+  if (!attivo() || !navigator.onLine || Date.now() - ultimoControllo < 30000) return niente;
   ultimoControllo = Date.now();
   const testo = await leggiFile(FILE);
-  return testo ? unisci(JSON.parse(testo).corse) : { nuove: 0, aggiornate: 0 };
+  if (!testo) return niente;
+  const dati = JSON.parse(testo);
+  const pianoNuovo = !!dati.piano && JSON.stringify(dati.piano) !== JSON.stringify(store.get('pianoCorsa', null));
+  if (pianoNuovo) store.set('pianoCorsa', dati.piano);
+  return { ...unisci(dati.corse), pianoNuovo };
 }
