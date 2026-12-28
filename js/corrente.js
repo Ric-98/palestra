@@ -1,7 +1,7 @@
 // Allenamento in corso: viene salvato a ogni modifica, così si riprende anche se l'app si chiude.
 import { store } from './store.js';
 import { esercizio, espandiSerie } from './dati.js';
-import { nuovoId, tutti, statistiche } from './allenamenti.js';
+import { nuovoId, soloPesi, statistiche } from './allenamenti.js';
 
 const K = 'allenamentoInCorso';
 
@@ -71,7 +71,7 @@ function teoricoFatto(a) {
   return sec;
 }
 export function fattoreRitmo() {
-  const lista = tutti();
+  const lista = soloPesi();
   if (cacheFattore.n === lista.length) return cacheFattore.valore;
   const rapporti = (arr) => arr.map((a) => {
     const st = statistiche(a);

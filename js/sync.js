@@ -82,6 +82,14 @@ export async function scarica() {
   return leggiBackup(await r.text());
 }
 
+// Legge un altro file dello stesso repository; null se non esiste
+export async function leggiFile(nome) {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${nome}?t=${Date.now()}`, { headers: intestazioni({ Accept: 'application/vnd.github.raw+json' }), cache: 'no-store' });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(errore(r));
+  return r.text();
+}
+
 // Controlla la chiave prima di salvarla
 export async function provaChiave(token) {
   const r = await fetch(`https://api.github.com/repos/${REPO}`, {

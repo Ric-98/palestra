@@ -2,6 +2,7 @@
 import { html, raw, icone, conta, formattaData } from '../ui.js';
 import { vai, indietro } from '../router.js';
 import * as A from '../allenamenti.js';
+import * as R from '../corse.js';
 
 let corrente = null; // { anno, mese }
 let selezionato = null; // chiave giorno
@@ -49,7 +50,7 @@ export function renderCalendario(el) {
         ${delGiorno.length ? delGiorno.map((a) => { const st = A.statistiche(a); return html`
           <button type="button" class="card card-btn" data-id="${a.id}">
             <p class="card-title">${a.titolo}</p>
-            <p class="card-sub">${formattaData(new Date(a.inizio), { hour: '2-digit', minute: '2-digit' })} · ${A.formattaDurata(st.durataSec)} · ${st.volume.toLocaleString('it-IT')} kg · ${st.serie} serie</p>
+            <p class="card-sub">${formattaData(new Date(a.inizio), { hour: '2-digit', minute: '2-digit' })} · ${R.eCorsa(a) ? R.riassunto(a) : `${A.formattaDurata(st.durataSec)} · ${st.volume.toLocaleString('it-IT')} kg · ${st.serie} serie`}</p>
           </button>`; }) : html`<div class="card"><p class="card-sub">Nessun allenamento in questo giorno.</p></div>`}
       </div>
     `.toString();

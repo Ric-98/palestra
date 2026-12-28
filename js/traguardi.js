@@ -11,7 +11,7 @@ export function obiettivoSettimana() { return Number(impostazioni().obiettivoSet
 
 // Settimane consecutive con l'obiettivo centrato. La settimana in corso conta solo se è già
 // centrata: finché è aperta non rompe la serie.
-export function settimaneDiFila(lista = A.tutti(), al = new Date()) {
+export function settimaneDiFila(lista = A.soloPesi(), al = new Date()) {
   const ob = obiettivoSettimana();
   const conta = new Map();
   for (const a of lista) {
@@ -25,7 +25,7 @@ export function settimaneDiFila(lista = A.tutti(), al = new Date()) {
   for (k -= giorno; (conta.get(k) || 0) >= ob; k -= giorno) n++;
   return n;
 }
-export function allenamentiQuestaSettimana(lista = A.tutti()) {
+export function allenamentiQuestaSettimana(lista = A.soloPesi()) {
   const da = A.inizioSettimana().getTime();
   return lista.filter((a) => new Date(a.inizio).getTime() >= da).length;
 }
@@ -92,7 +92,7 @@ function costruisci(g, valore, dove, anno = '') {
 }
 
 // Per ogni gruppo: i traguardi presi (con dove) e il prossimo, con quanto manca
-export function traguardi(lista = A.tutti(), al = new Date()) {
+export function traguardi(lista = A.soloPesi(), al = new Date()) {
   const crono = dalPrimo(lista);
   let volume = 0, kgMax = 0;
   for (const a of crono) {
@@ -142,11 +142,11 @@ export function pagella(w) {
   const st = A.statistiche(w);
   const vol = st.volume;
   if (w.giornoId) {
-    const ultimo = A.tutti().find((a) => a.id !== w.id && a.giornoId === w.giornoId && new Date(a.inizio) < al);
+    const ultimo = A.soloPesi().find((a) => a.id !== w.id && a.giornoId === w.giornoId && new Date(a.inizio) < al);
     if (ultimo) { const v = A.statistiche(ultimo).volume; if (v) volumePerc = Math.round(((vol - v) / v) * 100); }
   }
   // traguardi sbloccati da questo allenamento
-  const vecchi = A.tutti().filter((a) => a.id !== w.id && new Date(a.inizio) < al);
+  const vecchi = A.soloPesi().filter((a) => a.id !== w.id && new Date(a.inizio) < al);
   const prima = idPresi(traguardi(vecchi, al));
   const nuovi = traguardi([w, ...vecchi], al).flatMap((g) => g.presi).filter((p) => !prima.has(p.id));
   // quota di serie fatte su quelle previste (le non spuntate non si salvano, resta il numero)

@@ -964,6 +964,14 @@ body.con-barra .toast { bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 80px
 .sheet .nessuno { margin: 8px 4px; }
 .pagella-card { margin-bottom: 14px; }
 
+/* Corse */
+.corsa-blocchi .plan-row { grid-template-columns: 1.3fr 1fr 1fr 1fr; font-variant-numeric: tabular-nums; }
+.corsa-blocchi .plan-row span + span { text-align: right; }
+.corsa-blocchi .piano { color: var(--text-2); }
+.corsa-zone .plan-row { grid-template-columns: 56px 1fr 48px 76px; align-items: center; font-variant-numeric: tabular-nums; }
+.corsa-zone .plan-row span + span { text-align: right; }
+.corsa-zone i { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) calc(var(--p) * 100%), var(--line) 0); }
+
 @media (prefers-reduced-motion: reduce) {
   .rpe-rapido { animation: none; }
 }

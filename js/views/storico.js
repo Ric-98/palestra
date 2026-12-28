@@ -2,6 +2,7 @@
 import { html, raw, icone, conta, toast, conferma, mostraFoglio, formattaData } from '../ui.js';
 import { vai, indietro } from '../router.js';
 import * as A from '../allenamenti.js';
+import * as R from '../corse.js';
 import * as C from '../corrente.js';
 import { esercizio } from '../dati.js';
 import { inizia } from './allenamento.js';
@@ -62,7 +63,7 @@ function riga(a) {
     <button type="button" class="list-item" data-id="${a.id}">
       <span class="li-body">
         <div class="li-title">${a.titolo}</div>
-        <div class="li-sub">${formattaData(new Date(a.inizio), { weekday: 'short', day: 'numeric', month: 'short' })} · ${A.formattaDurata(st.durataSec)} · ${st.volume.toLocaleString('it-IT')} kg · ${st.serie} serie</div>
+        <div class="li-sub">${formattaData(new Date(a.inizio), { weekday: 'short', day: 'numeric', month: 'short' })} · ${R.eCorsa(a) ? R.riassunto(a) : `${A.formattaDurata(st.durataSec)} · ${st.volume.toLocaleString('it-IT')} kg · ${st.serie} serie`}</div>
       </span>
       <span class="li-right">${raw(icone.chevron)}</span>
     </button>`;
@@ -92,9 +93,66 @@ export function renderStorico(el) {
   el.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => vai('/storico/' + b.dataset.id); });
 }
 
+// Dettaglio di una corsa: numeri, blocchi, zone dei battiti
+function renderCorsa(el, a) {
+  const c = a.corsa;
+  const d = new Date(a.inizio);
+  const zone = (c.zone || []).filter((z) => z.sec > 0);
+  const totZone = zone.reduce((m, z) => m + z.sec, 0);
+  const altri = [
+    c.bpmMax ? `Picco ${c.bpmMax} battiti` : '', c.kcalAttive ? `${c.kcalAttive} kcal attive` : '',
+    c.dislivelloM ? `${c.dislivelloM} m di dislivello` : '', c.cadenza ? `${c.cadenza} passi al minuto` : '',
+  ].filter(Boolean).join(' · ');
+  el.innerHTML = html`
+    <header class="page-head">
+      <button type="button" class="icon-btn" id="btn-back" aria-label="Indietro">${raw(icone.indietro)}</button>
+      <div class="muted">Corsa</div>
+      <button type="button" class="icon-btn" id="btn-menu" aria-label="Opzioni">${raw(icone.punti)}</button>
+    </header>
+    <h1 class="page-title" style="font-size:26px">${a.titolo}</h1>
+    <p class="muted" style="margin:4px 0 16px">${formattaData(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · ${formattaData(d, { hour: '2-digit', minute: '2-digit' })}</p>
+    <div class="allena-stats" style="margin:0 0 16px">
+      <div><span>Durata</span><strong>${A.formattaOrologio(c.durataSec)}</strong></div>
+      <div><span>Distanza</span><strong>${R.formattaKm(c.distanzaM)}</strong></div>
+      <div><span>Passo al km</span><strong>${R.formattaPasso(R.passo(c))}</strong></div>
+      ${c.bpmMedi ? html`<div><span>Battiti medi</span><strong>${c.bpmMedi}</strong></div>` : ''}
+    </div>
+    ${altri ? html`<p class="muted small" style="margin:0 0 14px">${altri}</p>` : ''}
+    ${a.note ? html`<div class="ex-note" style="margin-bottom:12px">${a.note}</div>` : ''}
+    <div class="stack">
+      ${(c.blocchi || []).length ? html`<div class="card">
+        <p class="card-title">Blocchi</p>
+        <div class="plan-table corsa-blocchi">
+          <div class="plan-row head"><span>Tipo</span><span>Tempo</span><span>Distanza</span><span>Passo</span></div>
+          ${c.blocchi.map((b) => html`<div class="plan-row ${b.tipo === 'corsa' ? '' : 'piano'}"><span>${b.tipo === 'corsa' ? 'Corsa' : 'Camminata'}</span><span>${A.formattaOrologio(b.durataSec)}</span><span>${b.distanzaM} m</span><span>${R.formattaPasso(R.passo(b))}</span></div>`)}
+        </div>
+      </div>` : ''}
+      ${zone.length ? html`<div class="card">
+        <p class="card-title">Zone dei battiti</p>
+        <div class="plan-table corsa-zone">
+          ${zone.map((z) => html`<div class="plan-row"><span>Zona ${z.zona}</span><i style="--p:${(z.sec / totZone).toFixed(3)}"></i><span>${A.formattaOrologio(z.sec)}</span><span class="muted">${z.da && z.a ? `${z.da}-${z.a}` : z.a ? `fino a ${z.a}` : `da ${z.da}`}</span></div>`)}
+        </div>
+      </div>` : ''}
+    </div>
+  `.toString();
+  el.querySelector('#btn-back').onclick = () => indietro('/allenamento');
+  el.querySelector('#btn-menu').onclick = () => {
+    const chiudi = mostraFoglio({ titolo: a.titolo, corpoHtml: '<div class="scelte"><button type="button" class="scelta rosso" id="sc-elimina">Elimina corsa</button></div>' });
+    document.getElementById('sc-elimina').onclick = async () => {
+      chiudi();
+      const ok = await conferma({ titolo: 'Eliminare questa corsa?', testo: 'Non si può annullare.', ok: 'Elimina', pericoloso: true });
+      if (!ok) return;
+      R.eliminaCorsa(a.id);
+      toast('Corsa eliminata');
+      vai('/allenamento', { sostituisci: true });
+    };
+  };
+}
+
 export function renderDettaglio(el, params) {
   const a = A.perId(params.id);
   if (!a) { vai('/storico', { sostituisci: true }); return; }
+  if (R.eCorsa(a)) { renderCorsa(el, a); return; }
   const st = A.statistiche(a);
   const d = new Date(a.inizio);
   let pg = null;

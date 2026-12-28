@@ -5,6 +5,7 @@ import { vai } from '../router.js';
 import * as C from '../corrente.js';
 import { stimaDurataVoci } from '../corrente.js';
 import * as A from '../allenamenti.js';
+import * as R from '../corse.js';
 import { fermaRiposo } from '../timer.js';
 import { schedaAttiva, tutteSchede, nomeEsercizio, haModifiche, ripristinaScheda } from '../dati.js';
 
@@ -41,11 +42,15 @@ function cardAllenamento(a) {
     <button type="button" class="card card-btn" data-storico="${a.id}">
       <p class="card-title">${a.titolo}</p>
       <p class="card-sub">${formattaData(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}${a.origine === 'hevy' ? ' · da Hevy' : ''}</p>
-      <div class="mini-stats">
+      ${R.eCorsa(a) ? html`<div class="mini-stats">
+        <div><span>Durata</span><strong>${A.formattaDurata(a.corsa.durataSec)}</strong></div>
+        <div><span>Distanza</span><strong>${R.formattaKm(a.corsa.distanzaM)}</strong></div>
+        <div><span>Passo</span><strong>${R.formattaPasso(R.passo(a.corsa))}</strong></div>
+      </div>` : html`<div class="mini-stats">
         <div><span>Durata</span><strong>${A.formattaDurata(st.durataSec)}</strong></div>
         <div><span>Volume</span><strong>${st.volume.toLocaleString('it-IT')} kg</strong></div>
         <div><span>Serie</span><strong>${st.serie}</strong></div>
-      </div>
+      </div>`}
     </button>`;
 }
 
