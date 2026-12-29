@@ -1,4 +1,5 @@
-// Home: come sta andando davvero. Una frase, poi forza, recupero, sonno e settimana.
+// Home: come sta andando davvero. Tre anelli (sonno, recupero, forza), una frase e la settimana.
+// Toccando un anello si apre la sua schermata (andamento.js in questa cartella).
 // Niente punteggio unico: i calcoli e le soglie stanno in andamento.js e salute.js.
 import { html, raw, icone, formattaData, mostraFoglio, toast } from '../ui.js';
 import { vai } from '../router.js';
@@ -7,85 +8,52 @@ import * as M from '../misure.js';
 import * as S from '../salute.js';
 import * as G from '../traguardi.js';
 import * as R from '../corse.js';
-import { forza, peso, frase } from '../andamento.js';
-import { fase } from '../progressione.js';
+import { forza, frase } from '../andamento.js';
+import { anelloSottile, muoviSottile, conta, gradiDaZ, siMuove } from '../anelli.js';
 import { schedaAttiva } from '../dati.js';
 import { inviaPiano } from '../sync.js';
 
 const PROFILO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0 10c4.4 0 8 2.2 8 5v1H4v-1c0-2.800 3.600-5 8-5z"/></svg>';
 const perc = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1).replace('.', ',')}%`;
-const kg = (x) => A.formattaKg(Math.round(x * 10) / 10);
+const OTTO_ORE = 480; // riferimento dell'anello del sonno
+const SERVE_EXPORT = `Più di ${S.VECCHI} giorni senza dati nuovi: serve un export di Salute`;
+const ICONE = {
+  forza: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h2v4H3zM19 10h2v4h-2zM6 7h2v10H6zM16 7h2v10h-2zM8 11h8v2H8z"/></svg>',
+  corsa: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.500 5.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.800 8.900 7 23h2.100l1.800-8 2.100 2v6h2v-7.500l-2.100-2 .6-3A7.300 7.300 0 0 0 19 13v-2c-1.900 0-3.500-1-4.300-2.400l-1-1.600c-.4-.6-1-1-1.700-1-.3 0-.5.1-.8.1L6 8.300V13h2V9.600l1.800-.7"/></svg>',
+};
 const giorno = (d) => formattaData(d, { weekday: 'short', day: 'numeric' });
 
-function scheda({ id, titolo, valore, stato = '', tono = '', spenta = false, sub }) {
-  return html`<button type="button" class="card ho-card ${spenta ? 'spenta' : ''}" id="${id}">
-    <span class="ho-testa"><span>${titolo}</span>${raw(icone.chevron)}</span>
-    <span class="ho-valore"><strong>${valore}</strong>${stato ? html`<span class="ho-stato ${tono}">${stato}</span>` : ''}</span>
-    ${sub.filter(Boolean).map((t) => html`<span class="ho-sub">${t}</span>`)}
-  </button>`;
+const oreCorte = (min) => S.formattaOre(min).replace('h ', ':');
+const FRECCIA = raw(icone.chevron);
+
+// I tre anelli. Ognuno dice una cosa sola: ore dormite su 8, recupero rispetto al solito, esercizi in salita.
+function anelli(f, r, s, vecchi) {
+  const u = !vecchi && s ? s.ultima : null, ok = f.stato !== 'insufficienti';
+  return [
+    { id: 'sonno', nome: 'Sonno', quota: u ? u.min / OTTO_ORE : 0, valore: u ? oreCorte(u.min) : '--', sub: u ? 'su 8 ore' : vecchi ? 'dati vecchi' : 'non registrata', conta: u && [u.min, oreCorte] },
+    vecchi || !r.hrv
+      ? { id: 'recupero', nome: 'Recupero', quota: 0, valore: '--', sub: vecchi ? 'dati vecchi' : r.stato === 'imparo' ? 'sto imparando' : r.notti === undefined ? 'nessun dato' : `${r.notti} notti di ${S.MIN_NOTTI}` }
+      : { id: 'recupero', nome: 'Recupero', gradi: gradiDaZ(r.hrv.z, S.SOGLIA), valore: String(Math.round(r.hrv.ora)), sub: r.stato === 'sotto' ? 'sotto norma' : 'ms HRV', conta: [r.hrv.ora, (x) => String(Math.round(x))] },
+    { id: 'forza', nome: 'Forza', quota: ok ? f.n.su / f.esercizi.length : 0, valore: ok ? perc(f.perc) : '--', sub: ok ? `${f.n.su}/${f.esercizi.length} in su` : 'pochi dati', conta: ok && [f.perc, perc] },
+  ];
 }
 
-function testoPeso() {
-  const p = peso(), u = M.ultimi().peso;
-  if (u === undefined) return '';
-  if (p.stato === 'insufficienti') return `Peso ${A.formattaKg(A.num(u))} kg · per l'andamento servono ${p.servono} pesate ogni 2 settimane: ${p.pesate} nelle ultime due, ${p.prima} nelle due prima`;
-  return `Peso medio ${kg(p.kg)} kg, ${perc(p.perc)} a settimana: ${{ dentro: 'al ritmo giusto', sopra: 'sopra il ritmo', sotto: 'sotto il ritmo' }[p.stato]} per la ${fase() === 'definizione' ? 'definizione' : 'massa'}`;
-}
-
-function cardForza(f) {
-  if (f.stato === 'insufficienti') return scheda({ id: 'ho-forza', titolo: 'Forza', valore: '–', stato: 'Dati insufficienti', sub: ['Servono almeno 3 esercizi fatti due volte in ciascuno degli ultimi due mesi.', testoPeso()] });
-  const def = fase() === 'definizione';
-  const parola = { su: 'in salita', stabile: 'stabile', giu: 'in calo' }[f.stato];
-  const tono = f.stato === 'su' || (def && f.stato === 'stabile') ? 'bene' : f.stato === 'giu' ? 'occhio' : '';
-  return scheda({ id: 'ho-forza', titolo: 'Forza', valore: perc(f.perc), stato: parola, tono, sub: [`Ultime 4 settimane contro le 4 prima. ${f.n.su} su, ${f.n.stabile} stabili, ${f.n.giu} giù`, testoPeso()] });
-}
-const SERVE_EXPORT = `Più di ${S.VECCHI} giorni senza dati nuovi: serve un export di Salute`;
-function cardRecupero(r) {
-  if (S.vecchi()) return scheda({ id: 'ho-recupero', titolo: 'Recupero', valore: '–', spenta: true, sub: [SERVE_EXPORT] });
-  if (r.stato === 'insufficienti') return scheda({ id: 'ho-recupero', titolo: 'Recupero', valore: 'Dati insufficienti', sub: [`${r.notti} ${r.notti === 1 ? 'notte' : 'notti'} su 7`] });
-  if (r.stato === 'imparo') return scheda({ id: 'ho-recupero', titolo: 'Recupero', valore: 'Sto imparando i tuoi valori', sub: [`${r.riferimento} notti su ${S.MIN_RIFERIMENTO}`] });
-  return scheda({ id: 'ho-recupero', titolo: 'Recupero', valore: r.stato === 'sotto' ? 'Sotto la norma' : 'Nella norma', sub: [`HRV ${Math.round(r.hrv.ora)} ms · battito ${Math.round(r.bpm.ora)}, media di ${r.notti} notti`, r.stato === 'sotto' ? 'Possibili motivi: poco sonno, alcol, malattia' : ''] });
-}
-function cardSonno(s) {
-  if (S.vecchi()) return scheda({ id: 'ho-sonno', titolo: 'Sonno', valore: '–', spenta: true, sub: [SERVE_EXPORT] });
-  return scheda({
-    id: 'ho-sonno', titolo: 'Sonno', valore: s.ultima ? S.formattaOre(s.ultima.min) : '–',
-    stato: s.ultima && s.ultima.min < S.CORTA ? 'notte corta' : '', tono: 'occhio',
-    sub: [s.media !== null ? `Media ${S.formattaOre(s.media)} su ${s.notti} notti` : `Media: ${s.notti} ${s.notti === 1 ? 'notte' : 'notti'} su 7, ne servono ${S.MIN_NOTTI}`],
-  });
-}
-
-function bloccoSettimana() {
+function settimana(pesata) {
   const ob = G.obiettivoSettimana(), lun = A.inizioSettimana();
-  const fatti = A.tutti().filter((a) => new Date(a.inizio) >= lun);
-  const corse = fatti.filter(A.eCorsa).length, pesi = fatti.length - corse;
+  const fatti = A.tutti().filter((a) => new Date(a.inizio) >= lun).length;
   const s = schedaAttiva();
   const id = s && (s.giorni || []).length ? A.prossimoGiorno(s.id, s.giorni.map((g) => g.id)) : null;
   const prossimo = id && s.giorni.find((g) => g.id === id);
-  const piano = R.piano(), tetto = R.tettoMetri();
-  return html`<div class="card">
-      <div class="costanza" data-quota="${Math.min(1, fatti.length / ob)}">
-        <svg class="cs-anello" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" class="pg-fondo"/><circle cx="22" cy="22" r="19" class="pg-arco" pathLength="100"/></svg>
-        <span class="cs-testo"><span class="cs-titolo">${fatti.length} di ${ob} questa settimana</span><span class="cs-sub">Palestra ${pesi} di ${ob - 1} · corsa ${corse} di 1</span></span>
-      </div>
+  const piano = R.piano(), tetto = R.tettoMetri(), ultimo = M.ultimi().peso;
+  return html`<div class="ho-due">
+      <div class="ho-box"><span class="ho-et">Questa settimana</span><span class="ho-punti">${Array.from({ length: ob }, (_, i) => raw(`<i class="${i < fatti ? 'si' : ''}"></i>`))}</span><span class="ho-pic">${fatti} di ${ob} allenamenti</span></div>
+      <button type="button" class="ho-box" id="btn-peso"><span class="ho-et">Peso</span><strong>${ultimo === undefined ? '--' : `${A.formattaKg(A.num(pesata ? pesata.peso : ultimo))} kg`}</strong><span class="ho-pic">${pesata ? 'oggi' : 'segna quello di oggi'}</span></button>
     </div>
-    <div class="list" style="margin-top:12px">
-      ${prossimo ? html`<button type="button" class="list-item" data-vai="/allenamento"><span class="li-body"><div class="li-sub">Prossima seduta</div><div class="li-title">${prossimo.nome || prossimo.titolo}</div></span><span class="li-right">${raw(icone.chevron)}</span></button>` : ''}
-      <button type="button" class="list-item" data-vai="/corsa"><span class="li-body"><div class="li-sub">Prossima corsa, ${R.giorniUtili().map(giorno).join(' o ')}</div><div class="li-title">${piano ? piano.prossima.titolo : 'Corsa tranquilla'}</div>${tetto ? html`<div class="li-sub">Al massimo ${A.formattaKg(tetto / 1000)} km</div>` : ''}</span><span class="li-right">${raw(icone.chevron)}</span></button>
+    <h2 class="ho-h">Prossimi</h2>
+    <div class="ho-lista">
+      ${prossimo ? html`<button type="button" data-vai="/allenamento">${raw(ICONE.forza)}<span>${prossimo.nome || prossimo.titolo}</span>${FRECCIA}</button>` : ''}
+      <button type="button" data-vai="/corsa">${raw(ICONE.corsa)}<span>${piano ? piano.prossima.titolo : 'Corsa tranquilla'}<small>${R.giorniUtili().map(giorno).join(' o ')}${tetto ? `, al massimo ${A.formattaKg(tetto / 1000)} km` : ''}</small></span>${FRECCIA}</button>
     </div>`;
-}
-
-function foglioForza(f) {
-  const segno = { su: 'bene', giu: 'occhio', stabile: '' };
-  mostraFoglio({ titolo: 'Forza, esercizio per esercizio', corpoHtml: html`
-    <p class="card-sub">Massimale stimato: media delle ultime 4 settimane contro le 4 prima. Entro il 2,5% è stabile. Contano gli esercizi con almeno 2 sedute in ciascun periodo.</p>
-    <div class="plan-table ho-esercizi">${f.esercizi.map((x) => html`<div class="plan-row"><span>${x.nome}</span><span class="ho-stato ${segno[x.verso] || ''}">${perc(x.perc)}</span></div>`)}</div>`.toString() });
-}
-function foglioRecupero(r) {
-  const riga = (nome, x, u) => html`<div class="plan-row"><span>${nome}</span><span>${Math.round(x.ora)}${u}</span><span class="muted">${Math.round(x.da)}-${Math.round(x.a)}${u}</span></div>`;
-  mostraFoglio({ titolo: 'Recupero', corpoHtml: html`
-    ${r.hrv ? html`<div class="plan-table so-tendenze"><div class="plan-row piano"><span></span><span>7 notti</span><span>di solito</span></div>${riga('HRV', r.hrv, ' ms')}${riga('Battito', r.bpm, '')}</div>` : html`<p class="card-sub">Notti con HRV e battito: ${r.notti} su 7 negli ultimi giorni (ne servono ${S.MIN_NOTTI}), ${r.riferimento} nei 60 giorni prima (ne servono ${S.MIN_RIFERIMENTO}).</p>`}
-    <p class="card-sub" style="margin-top:10px">Confronto fra le ultime 7 notti e i tuoi 60 giorni prima, solo con l'Apple Watch. Avviso solo se l'HRV scende e il battito sale insieme: una sola delle due, o una notte storta, non basta.</p>`.toString() });
 }
 
 // Pesata veloce: il numero parte dall'ultimo valore. Una al giorno: la seconda corregge la prima.
@@ -106,26 +74,33 @@ function foglioPeso(ridisegna) {
   };
 }
 
+// Gli anelli si riempiono alla prima apertura, non a ogni ritorno. Se entro un attimo arrivano dati
+// nuovi e la Home si ridisegna, il movimento riparte con quelli.
+let vistaAlle = 0;
 export function renderHome(el) {
-  const f = forza(), fine = S.finoA(), r = S.recupero(fine), s = S.sonno(fine), oggi = M.delGiorno(new Date());
-  el.innerHTML = html`
+  const f = forza(), fine = S.finoA(), vecchi = S.vecchi(fine), r = S.recupero(fine), s = S.sonno(fine);
+  const tre = anelli(f, r, s, vecchi);
+  el.innerHTML = html`<div class="ho">
     <header class="page-head"><h1 class="page-title">Home</h1><button type="button" class="icon-btn" id="btn-profilo" aria-label="Profilo">${raw(PROFILO)}</button></header>
+    <div class="ho-tre">${tre.map((a) => html`<button type="button" data-vai="/andamento/${a.id}" aria-label="${a.nome}: ${a.valore} ${a.sub}">
+      <span class="ho-anello">${raw(anelloSottile(a))}<span class="ho-dentro"><b>${a.valore}</b><small>${a.sub}</small></span></span>
+      <span class="ho-nome">${a.nome}${FRECCIA}</span></button>`)}</div>
     <p class="ho-frase">${frase()}</p>
-    <div class="stack">
-      ${cardForza(f)}
-      ${S.ci() ? html`${cardRecupero(r)}${cardSonno(s)}` : ''}
-    </div>
-    ${S.ci() ? html`<p class="muted small" style="margin:8px 2px 0">Recupero e sonno: dati al ${formattaData(S.aData(fine), { day: 'numeric', month: 'long' })}</p>` : ''}
-    <button type="button" class="btn block" id="btn-peso" style="margin-top:12px">${oggi ? `Peso di oggi: ${A.formattaKg(A.num(oggi.peso))} kg` : 'Segna il peso'}</button>
-    <h2 class="section-title">Settimana</h2>
-    ${bloccoSettimana()}
-  `.toString();
+    ${S.ci() ? html`<p class="ho-dati">${vecchi ? SERVE_EXPORT : `Recupero e sonno: dati al ${formattaData(S.aData(fine), { day: 'numeric', month: 'long' })}`}</p>` : ''}
+    ${settimana(M.delGiorno(new Date()))}
+  </div>`.toString();
   const q = (x) => el.querySelector(x);
   q('#btn-profilo').onclick = () => vai('/profilo');
-  q('#ho-forza').onclick = () => (f.esercizi.length ? foglioForza(f) : vai('/statistiche'));
-  if (S.ci()) { q('#ho-recupero').onclick = () => foglioRecupero(r); q('#ho-sonno').onclick = () => vai('/sonno'); }
   q('#btn-peso').onclick = () => foglioPeso(() => { const y = window.scrollY; renderHome(el); window.scrollTo(0, y); });
   el.querySelectorAll('[data-vai]').forEach((b) => { b.onclick = () => vai(b.dataset.vai); });
-  const anello = q('.costanza');
-  anello.querySelector('.pg-arco').style.strokeDashoffset = String(100 - 100 * Number(anello.dataset.quota));
+  const adesso = performance.now();
+  if (!vistaAlle) vistaAlle = adesso;
+  if (adesso - vistaAlle > 1500 || !siMuove()) return undefined;
+  const ferma = [];
+  el.querySelectorAll('.ho-anello').forEach((e, i) => {
+    const a = tre[i], ritardo = 200 + i * 130;
+    if (a.quota || a.gradi !== undefined) ferma.push(muoviSottile(e.querySelector('svg'), a, ritardo));
+    if (a.conta) ferma.push(conta(e.querySelector('b'), a.conta[0], a.conta[1], ritardo));
+  });
+  return () => ferma.forEach((x) => x());
 }

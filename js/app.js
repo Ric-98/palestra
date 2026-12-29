@@ -8,11 +8,13 @@ import { aggiornaCorse } from './corse.js';
 import { aggiornaSalute } from './salute.js';
 import { aggiornaPesi } from './misure.js';
 import { avviaSchermo } from './schermo.js';
+import { passa } from './anima.js';
 import { conta, toast } from './ui.js';
 import { inCorso } from './corrente.js';
 import { formattaOrologio } from './allenamenti.js';
 import { ascoltaRiposo, letto } from './timer.js';
 import { renderHome } from './views/home.js';
+import { renderAndamento } from './views/andamento.js';
 import { renderAllenamento } from './views/allenamento.js';
 import { renderGiorno } from './views/scheda.js';
 import { renderModifica } from './views/modifica.js';
@@ -33,6 +35,7 @@ const view = document.getElementById('view');
 const tabs = Array.from(document.querySelectorAll('.tabbar .tab'));
 
 route('/home', renderHome);
+route('/andamento/:quale', renderAndamento);
 route('/allenamento', renderAllenamento);
 route('/giorno/:scheda/:giorno', renderGiorno);
 route('/modifica/:scheda/:giorno', renderModifica);
@@ -63,9 +66,22 @@ function profondita(path) {
   return d;
 }
 let pathPrecedente = null;
-const riduciMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let duePrima = null;
 
-const TAB_DI = { home: 'home', profilo: 'home', statistiche: 'home', esercizi: 'home', esercizio: 'home', misure: 'home', calendario: 'home', allenamento: 'allenamento', giorno: 'allenamento', modifica: 'allenamento', allena: 'allenamento', storico: 'allenamento', corsa: 'corsa', sonno: 'sonno', alimentazione: 'alimentazione', dieta: 'alimentazione', convertitore: 'alimentazione' };
+const TAB_DI = { home: 'home', andamento: 'home', profilo: 'home', statistiche: 'home', esercizi: 'home', esercizio: 'home', misure: 'home', calendario: 'home', allenamento: 'allenamento', giorno: 'allenamento', modifica: 'allenamento', allena: 'allenamento', storico: 'allenamento', corsa: 'corsa', sonno: 'sonno', alimentazione: 'alimentazione', dieta: 'alimentazione', convertitore: 'alimentazione' };
+// Come si muove il passaggio: fra due sezioni di lato, dentro una sezione avanti o indietro.
+function tipoPassaggio(path) {
+  const da = pathPrecedente;
+  if (da === null || da === path) return null;
+  if (da.startsWith('/andamento/') && path.startsWith('/andamento/')) return null; // cambia solo il contenuto
+  const sez = (p) => TAB_DI[p.split('/')[1]];
+  if (da === '/home' && path.startsWith('/andamento/')) return 'dentro'; // l'anello toccato cresce
+  if (path === '/home' && da.startsWith('/andamento/')) return 'fuori';
+  const prima = profondita(da), dopo = profondita(path);
+  if (sez(da) !== sez(path) && dopo === 0) return 'tab';
+  if (dopo !== prima) return dopo > prima ? 'avanti' : 'indietro';
+  return path === duePrima ? 'indietro' : 'avanti';
+}
 let smonta = null;
 
 async function avvia() {
@@ -94,26 +110,9 @@ async function avvia() {
       agganciaTitolo();
       aggiornaBarraCorso(path);
     };
-    const primaVolta = pathPrecedente === null;
-    const dPrima = primaVolta ? 0 : profondita(pathPrecedente);
-    const dDopo = profondita(path);
-    document.documentElement.dataset.nav = dDopo > dPrima ? 'avanti' : dDopo < dPrima ? 'indietro' : 'tab';
-    pathPrecedente = path;
-    // La schermata va disegnata una volta sola; se la transizione non parte (pagina non
-    // in primo piano, browser che la salta) dopo 250 ms si disegna comunque.
-    let disegnata = false;
-    const unaVolta = () => { if (disegnata) return; disegnata = true; disegna(); };
-    if (!primaVolta && !riduciMovimento && typeof document.startViewTransition === 'function' && document.visibilityState === 'visible') {
-      try {
-        const vt = document.startViewTransition(unaVolta);
-        if (vt && vt.finished) vt.finished.catch(() => {});
-        if (vt && vt.ready) vt.ready.catch(() => {});
-        if (vt && vt.updateCallbackDone) vt.updateCallbackDone.catch(() => {});
-      } catch (e) { unaVolta(); }
-      setTimeout(unaVolta, 250);
-    } else {
-      unaVolta();
-    }
+    const tipo = tipoPassaggio(path), quale = tipo === 'dentro' ? path.split('/')[2] : tipo === 'fuori' ? pathPrecedente.split('/')[2] : '';
+    if (path !== pathPrecedente) { duePrima = pathPrecedente; pathPrecedente = path; }
+    passa(tipo, disegna, quale);
   });
   cercaCorse();
 }

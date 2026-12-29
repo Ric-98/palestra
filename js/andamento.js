@@ -39,6 +39,25 @@ export function forza(al = new Date()) {
   return { stato: verso(perc), perc, esercizi, n };
 }
 
+// La stessa cosa settimana per settimana, per il grafico: ogni esercizio diviso la sua media delle
+// prime 4, poi la mediana. null nelle settimane con meno di 3 valori.
+export function settimane(esercizi, al = new Date()) {
+  const contano = new Set(esercizi.map((x) => x.exId)), per = new Map(), q = Array.from({ length: 8 }, () => []);
+  for (const a of A.soloPesi()) {
+    const eta = (al - new Date(a.inizio)) / GIORNO;
+    if (eta < 0 || eta >= 56) continue;
+    for (const e of a.esercizi || []) {
+      if (!contano.has(e.exId)) continue;
+      const rm = Math.max(0, ...(e.serie || []).filter((s) => s.fatto && s.tipo !== 'W' && num(s.reps) <= 15).map((s) => A.oneRm(num(s.kg), num(s.reps))));
+      if (!rm) continue;
+      if (!per.has(e.exId)) per.set(e.exId, []);
+      per.get(e.exId).push([7 - Math.floor(eta / 7), rm]);
+    }
+  }
+  for (const v of per.values()) { const base = S.media(v.filter((x) => x[0] < 4).map((x) => x[1])); for (const [w, rm] of v) q[w].push((rm / base - 1) * 100); }
+  return q.map((v) => (v.length >= 3 ? mediana(v) : null));
+}
+
 // Peso: media delle ultime 2 settimane contro le 2 prima, con almeno 4 pesate per blocco.
 // Fra i due blocchi passano 2 settimane: la variazione si divide per avere quella settimanale.
 // Con meno pesate si dice quante ne mancano, senza giudizi.

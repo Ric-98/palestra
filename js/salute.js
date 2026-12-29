@@ -15,7 +15,7 @@ const FILE = 'salute.json';
 export const MIN_NOTTI = 4;       // su 7
 export const MIN_RIFERIMENTO = 14; // nei 60 giorni prima
 // Scelte nostre, non degli studi: si cambiano qui
-const SOGLIA = 0.75;              // deviazioni standard per l'avviso; da ricontrollare a marzo 2027
+export const SOGLIA = 0.75;              // deviazioni standard per l'avviso; da ricontrollare a marzo 2027
 export const VECCHI = 10;         // giorni dall'ultimo dato: oltre, niente giudizi
 export const IRREGOLARE = 60;     // minuti di scarto degli orari
 export const CORTA = 6 * 60;      // minuti
@@ -68,6 +68,20 @@ export function recupero(fine = finoA()) {
   const h = confronto((n) => Math.log(n.hrv)), b = confronto((n) => n.bpm);
   const hrv = { z: h.z, ora: Math.exp(h.ora), da: Math.exp(h.da), a: Math.exp(h.a) };
   return { stato: h.z < -SOGLIA && b.z > SOGLIA ? 'sotto' : 'norma', ...base, hrv, bpm: b };
+}
+
+// I valori di solito: gli stessi 60 giorni e la stessa zona usati da recupero(). null se sono pochi.
+export function norma(fine = finoA()) {
+  if (!fine) return null;
+  const prima = fra(notti().filter((n) => n.hrv && n.bpm), spostaGiorno(fine, -66), spostaGiorno(fine, -7));
+  if (prima.length < MIN_RIFERIMENTO) return null;
+  const zona = (f, torna = (x) => x) => { const p = prima.map(f), m = media(p), s = SOGLIA * scarto(p); return { da: torna(m - s), m: torna(m), a: torna(m + s) }; };
+  return { hrv: zona((n) => Math.log(n.hrv), Math.exp), bpm: zona((n) => n.bpm) };
+}
+// Un valore per ciascuno degli ultimi giorni, null dove la notte non c'è
+export function perGiorno(quanti, campo, fine = finoA()) {
+  const m = new Map(notti().map((n) => [n.g, n]));
+  return Array.from({ length: quanti }, (_, i) => { const g = spostaGiorno(fine, i + 1 - quanti), n = m.get(g); return { g, v: n && n[campo] ? n[campo] : null }; });
 }
 
 // Sonno: ultima notte (null se non registrata) e media di 7 notti (null sotto le 4)

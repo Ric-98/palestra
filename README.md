@@ -33,6 +33,6 @@ Il formato del JSON è in testa allo script.
   quel giorno il peso è già nell'app vale quello.
 - **Sonno, battito nel sonno e HRV**: dall'export completo di Apple Salute, con `strumenti/importa-salute.py`. Finiscono
   in `salute.json`. Si può rilanciare a ogni export: non crea doppioni.
-- Soglie e regole della Home stanno in `js/andamento.js` e `js/salute.js`.
+- Soglie e regole della Home stanno in `js/andamento.js` e `js/salute.js`; gli anelli e i loro movimenti in `js/anelli.js`, le schermate Sonno, Recupero e Forza in `js/views/andamento.js`, i passaggi fra schermate in `js/anima.js`.
 
 `corse.json`, `pesi.json` e `salute.json` stanno solo nel repository privato: l'app li legge e non li scrive mai.
