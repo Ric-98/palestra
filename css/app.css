@@ -1099,9 +1099,9 @@ button.ho-box:active { opacity: .7; }
 
 /* Cinque voci nella barra, tutte della stessa larghezza */
 .tabbar { width: min(calc(100% - 24px), 440px); padding: 4px 6px; }
-.tab { flex: 1 1 0; min-width: 0; padding-left: 0; padding-right: 0; font-size: 9.5px; letter-spacing: -.1px; white-space: nowrap; }
-@media (max-width: 389px) { .tab { font-size: 9px; } }
-@media (max-width: 359px) { .tab { font-size: 7.5px; } }
+.tab { flex: 1 1 0; min-width: 0; padding-left: 0; padding-right: 0; font-size: 10.5px; letter-spacing: 0; white-space: nowrap; }
+@media (max-width: 389px) { .tab { font-size: 10px; } }
+@media (max-width: 359px) { .tab { font-size: 8.5px; } }
 [data-quota="0"] .pg-arco { opacity: 0; }
 
 /* Barra in basso: colonne fisse e cifre della stessa larghezza, così niente si sposta coi secondi */
