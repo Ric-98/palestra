@@ -168,6 +168,18 @@ function listaEsercizi() {
   });
 }
 
+// Domanda facoltativa all'inizio: si risponde con un tocco, si salta con la x, e sparisce da sola
+// alla prima serie spuntata
+function rigaSento() {
+  if (w.modifica || w.sento || w.sentoSaltato || w.esercizi.some((e) => e.serie.some((s) => s.fatto))) return '';
+  return html`<div class="card sento">
+      <div class="row between"><p class="card-title">Come ti senti?</p><button type="button" class="icon-btn small" data-azione="sento-no" aria-label="Salta">${raw(icone.x)}</button></div>
+      <div class="sento-voti">${[1, 2, 3, 4, 5].map((n) => html`<button type="button" class="scelta" data-azione="sento" data-voto="${n}">${n}</button>`)}</div>
+      <div class="row between sento-estremi"><span>Scarico</span><span>In forma</span></div>
+    </div>`;
+}
+function togliSento() { const r = el.querySelector('#sento'); if (r) r.innerHTML = ''; } // sentoSaltato e sento restano nell'allenamento in corso
+
 function layout() {
   return html`
     <header class="allena-head">
@@ -193,6 +205,7 @@ function layout() {
         ${w.modifica ? '' : html`<div><span>Fine</span><strong id="st-fine">—</strong></div>`}
       </div>
     </div>
+    <div id="sento">${rigaSento()}</div>
     <div id="esercizi">${listaEsercizi()}</div>
     <div class="stack" style="margin-top:16px">
       <button type="button" class="btn block" id="btn-add-ex">+ Aggiungi esercizio</button>
@@ -395,6 +408,7 @@ async function spunta(i, j) {
   s.kg = kgT; s.reps = repsT;
   s.fatto = true;
   ricalcolaRecord(e.exId);
+  togliSento();
   rpeRapido = !w.modifica && !s.rpe && s.tipo !== 'W' ? { i, j } : null;
   salva();
   // Dopo l'ultima serie dell'ultimo esercizio (o quando non resta niente da fare) il riposo non serve
@@ -642,6 +656,7 @@ async function termina() {
       .filter((e) => e.serie.length),
   };
   delete finale.modifica;
+  delete finale.sentoSaltato;
   if (!A.salva(finale)) { toast('Memoria del telefono piena: non salvato. L\'allenamento resta in corso.', 5000); return; }
   clearTimeout(salvaTimer);
   chiuso = true;
@@ -712,6 +727,8 @@ function bind() {
       case 'menu-ex': return menuEsercizio(i);
       case 'riposo': return riposoEsercizio(i);
       case 'nota': return notaEsercizio(i);
+      case 'sento': w.sento = Number(b.dataset.voto); togliSento(); return salva();
+      case 'sento-no': w.sentoSaltato = true; togliSento(); return salva();
       case 't-meno': return T.aggiungiRiposo(-15);
       case 't-piu': return T.aggiungiRiposo(15);
       case 't-salta': chiudiRiposo(); return salva();

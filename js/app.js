@@ -5,10 +5,13 @@ import { caricaStoricoIncluso } from './storico-incluso.js';
 import { avviaBenvenuto } from './benvenuto.js';
 import { inviaPiano, aggiornaPiano, quandoArrivanoDati } from './sync.js';
 import { aggiornaCorse } from './corse.js';
+import { aggiornaSalute } from './salute.js';
+import { aggiornaPesi } from './misure.js';
 import { conta, toast } from './ui.js';
 import { inCorso } from './corrente.js';
 import { formattaOrologio } from './allenamenti.js';
 import { ascoltaRiposo, letto } from './timer.js';
+import { renderHome } from './views/home.js';
 import { renderAllenamento } from './views/allenamento.js';
 import { renderGiorno } from './views/scheda.js';
 import { renderModifica } from './views/modifica.js';
@@ -18,6 +21,7 @@ import { renderAlimentazione } from './views/alimentazione.js';
 import { renderDieta } from './views/dieta.js';
 import { renderConvertitore } from './views/convertitore.js';
 import { renderCorsa } from './views/corsa.js';
+import { renderSonno } from './views/sonno.js';
 import { renderProfilo } from './views/profilo.js';
 import { renderStatistiche } from './views/statistiche.js';
 import { renderEsercizi, renderEsercizio } from './views/esercizi.js';
@@ -27,6 +31,7 @@ import { renderCalendario } from './views/calendario.js';
 const view = document.getElementById('view');
 const tabs = Array.from(document.querySelectorAll('.tabbar .tab'));
 
+route('/home', renderHome);
 route('/allenamento', renderAllenamento);
 route('/giorno/:scheda/:giorno', renderGiorno);
 route('/modifica/:scheda/:giorno', renderModifica);
@@ -39,6 +44,7 @@ route('/dieta/:id/:pasto', renderDieta);
 route('/convertitore', renderConvertitore);
 route('/convertitore/:alimento/:g', renderConvertitore);
 route('/corsa', renderCorsa);
+route('/sonno', renderSonno);
 route('/profilo', renderProfilo);
 route('/statistiche', renderStatistiche);
 route('/esercizi', renderEsercizi);
@@ -47,7 +53,7 @@ route('/misure', renderMisure);
 route('/calendario', renderCalendario);
 
 // Profondità delle schermate per decidere la direzione della transizione
-const PROFONDITA = { allenamento: 0, alimentazione: 0, corsa: 0, profilo: 0, allena: 2, esercizio: 2, modifica: 2 };
+const PROFONDITA = { home: 0, allenamento: 0, corsa: 0, sonno: 0, alimentazione: 0, statistiche: 2, esercizi: 2, misure: 2, calendario: 2, allena: 2, esercizio: 3, modifica: 2 };
 function profondita(path) {
   const segs = path.split('/').filter(Boolean);
   let d = PROFONDITA[segs[0]];
@@ -58,7 +64,7 @@ function profondita(path) {
 let pathPrecedente = null;
 const riduciMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const TAB_DI = { allenamento: 'allenamento', giorno: 'allenamento', modifica: 'allenamento', allena: 'allenamento', storico: 'allenamento', alimentazione: 'alimentazione', dieta: 'alimentazione', convertitore: 'alimentazione', corsa: 'corsa', profilo: 'profilo', statistiche: 'profilo', esercizi: 'profilo', esercizio: 'profilo', misure: 'profilo', calendario: 'profilo' };
+const TAB_DI = { home: 'home', profilo: 'home', statistiche: 'home', esercizi: 'home', esercizio: 'home', misure: 'home', calendario: 'home', allenamento: 'allenamento', giorno: 'allenamento', modifica: 'allenamento', allena: 'allenamento', storico: 'allenamento', corsa: 'corsa', sonno: 'sonno', alimentazione: 'alimentazione', dieta: 'alimentazione', convertitore: 'alimentazione' };
 let smonta = null;
 
 async function avvia() {
@@ -71,7 +77,7 @@ async function avvia() {
     console.error(e);
     return;
   }
-  avviaRouter('/allenamento', (path, r, params) => {
+  avviaRouter('/home', (path, r, params) => {
     const tab = TAB_DI[path.split('/')[1]] || '';
     for (const a of tabs) {
       if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
@@ -112,7 +118,7 @@ async function avvia() {
 }
 
 // ---- Allenamento in corso, visto dalle altre schermate ----
-// Nella home c'è già la scheda "Allenamento in corso": lì la riga non serve.
+// In Allenamento c'è già la scheda "Allenamento in corso": lì la riga non serve.
 const barraCorso = document.getElementById('barra-corso');
 barraCorso.onclick = () => vai('/allena');
 function aggiornaBarraCorso(path) {
@@ -162,11 +168,13 @@ quandoArrivanoDati(ridisegnaSePossibile); // allenamenti fatti su un altro dispo
 
 // Corse inserite da Claude: si cercano all'apertura e ogni volta che si torna nell'app.
 // La schermata si ridisegna solo dove si vedono, mai durante un allenamento o una modifica.
-const CON_CORSE = ['/corsa', '/allenamento', '/storico', '/profilo', '/calendario', '/statistiche'];
+const CON_DATI = ['/home', '/corsa', '/sonno', '/allenamento', '/storico', '/profilo', '/calendario', '/statistiche'];
 function ridisegnaSePossibile() {
-  if (CON_CORSE.includes(pathPrecedente) && !document.querySelector('.sheet-backdrop')) window.dispatchEvent(new Event('hashchange'));
+  if (CON_DATI.includes(pathPrecedente) && !document.querySelector('.sheet-backdrop')) window.dispatchEvent(new Event('hashchange'));
 }
 async function cercaCorse() {
+  aggiornaSalute().then((nuovi) => { if (nuovi) ridisegnaSePossibile(); }).catch((e) => console.warn('salute', e));
+  aggiornaPesi().then((n) => { if (!n) return; ridisegnaSePossibile(); toast(conta(n, 'pesata aggiornata', 'pesate aggiornate'), 3000); inviaPiano(); }).catch((e) => console.warn('pesi', e));
   try {
     const { nuove, aggiornate, pianoNuovo } = await aggiornaCorse();
     if (!nuove && !aggiornate && !pianoNuovo) return;

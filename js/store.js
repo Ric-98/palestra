@@ -67,8 +67,9 @@ export async function richiediPersistenza() {
 }
 
 // ---- Backup ----
-// La chiave di GitHub e lo stato della copia restano sul telefono: mai nel file di backup
-const SOLO_QUI = ['syncToken', 'syncStato'];
+// La chiave di GitHub e lo stato della copia restano sul telefono: mai nel file di backup.
+// Le notti ('salute') stanno già in salute.json e pesano: si riscaricano da lì.
+const SOLO_QUI = ['syncToken', 'syncStato', 'salute'];
 export function creaBackup() {
   const dati = {};
   for (const k of store.keys()) if (!SOLO_QUI.includes(k)) dati[k] = store.get(k);

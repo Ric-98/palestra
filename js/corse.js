@@ -21,11 +21,34 @@ export function passoInCorsa(a) {
   return metri ? b.reduce((m, x) => m + x.durataSec, 0) / (metri / 1000) : 0;
 }
 export const collegata = () => attivo();
-// Piano di corsa: { titolo, obiettivo, zona: {da, a}, regole: [], sedute: [{ id, titolo, blocchi, ritmo, nota }] }
-// Una seduta è fatta quando una corsa porta il suo id in corsa.seduta.
+// Piano di corsa, scritto da Claude in corse.json e rivisto dopo ogni corsa: solo la prossima è
+// decisa nei dettagli, le successive sono un'indicazione. Non ha date né ritardi: una settimana
+// saltata non cambia niente.
+// { titolo, obiettivo, aggiornato, motivo, zona: {da, a}, regole: [],
+//   prossima: { titolo, blocchi, ritmo, nota, breve: { titolo, blocchi } },
+//   poi: [{ titolo, nota, tappa }], fatte: [{ corsa: id della corsa, titolo, esito }] }
 export function piano() {
   const p = store.get('pianoCorsa', null);
-  return p && Array.isArray(p.sedute) && p.sedute.length ? p : null;
+  return p && p.prossima && Array.isArray(p.prossima.blocchi) ? p : null;
+}
+export const minuti = (s, tipo) => (s.blocchi || []).reduce((m, b) => m + (b.ripeti || 1) * (b.tratti || [b]).reduce((n, t) => n + (!tipo || t.tipo === tipo ? t.min : 0), 0), 0);
+
+const GIORNO = 86400000;
+// Distanza massima consigliata: il 10% in più della corsa più lunga degli ultimi 30 giorni
+export function tettoMetri(al = new Date()) {
+  const lunga = A.tutti().filter((a) => A.eCorsa(a) && new Date(a.inizio) <= al && al - new Date(a.inizio) <= 30 * GIORNO)
+    .reduce((m, a) => Math.max(m, a.corsa.distanzaM), 0);
+  return lunga ? Math.round((lunga * 1.1) / 100) * 100 : 0;
+}
+export const fattaQuestaSettimana = (al = new Date()) => A.tutti().some((a) => A.eCorsa(a) && new Date(a.inizio) >= A.inizioSettimana(al));
+// Sabato e domenica in cui si può correre: quelli di questa settimana, o della prossima se la
+// corsa è già fatta. La domenica resta solo oggi.
+export function giorniUtili(oggi = new Date()) {
+  const lun = A.inizioSettimana(oggi);
+  const salta = fattaQuestaSettimana(oggi) ? 7 : 0;
+  const giorni = [5, 6].map((n) => { const d = new Date(lun); d.setDate(d.getDate() + n + salta); return d; });
+  const inizioOggi = new Date(oggi); inizioOggi.setHours(0, 0, 0, 0);
+  return giorni.filter((d) => d >= inizioOggi);
 }
 export function riassunto(a) {
   const c = a.corsa;

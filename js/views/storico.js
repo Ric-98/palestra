@@ -118,6 +118,7 @@ function renderCorsa(el, a) {
       ${c.bpmMedi ? html`<div><span>Battiti medi</span><strong>${c.bpmMedi}</strong></div>` : ''}
     </div>
     ${altri ? html`<p class="muted small" style="margin:0 0 14px">${altri}</p>` : ''}
+    ${a.sento ? html`<p class="muted small" style="margin:0 0 14px">Come ti sentivi all'inizio: ${a.sento} su 5</p>` : ''}
     ${a.note ? html`<div class="ex-note" style="margin-bottom:12px">${a.note}</div>` : ''}
     <div class="stack">
       ${(c.blocchi || []).length ? html`<div class="card">

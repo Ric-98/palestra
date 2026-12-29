@@ -8,8 +8,8 @@ export function tutti() {
   const arr = store.get(CHIAVE, []);
   return arr.slice().sort((a, b) => new Date(b.inizio) - new Date(a.inizio));
 }
-// Le corse stanno nello stesso storico ma non hanno esercizi: obiettivo settimanale, traguardi e
-// stime di durata guardano solo ai pesi.
+// Le corse stanno nello stesso storico ma non hanno esercizi: contano per l'obiettivo settimanale,
+// mentre traguardi e stime di durata guardano solo ai pesi.
 export const eCorsa = (a) => a.tipo === 'corsa';
 export const soloPesi = () => tutti().filter((a) => !eCorsa(a));
 export function perId(id) { return store.get(CHIAVE, []).find((a) => a.id === id) || null; }

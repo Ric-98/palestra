@@ -7,25 +7,35 @@ import { nomeEsercizio } from './dati.js';
 const { num } = A;
 
 // ---- Costanza ----
-export function obiettivoSettimana() { return Number(impostazioni().obiettivoSettimana) || 4; }
-
-// Settimane consecutive con l'obiettivo centrato. La settimana in corso conta solo se è già
-// centrata: finché è aperta non rompe la serie.
-export function settimaneDiFila(lista = A.soloPesi(), al = new Date()) {
-  const ob = obiettivoSettimana();
+// Dal 28.12.2026 l'obiettivo è 5: quattro allenamenti in palestra e una corsa, che conta come gli
+// altri. Le settimane prima restano giudicate con la regola di allora: 4, solo pesi.
+const DAL_5 = new Date(2026, 11, 28).getTime();
+export function obiettivoSettimana(settimana = Date.now()) {
+  return settimana < DAL_5 ? 4 : Number(impostazioni().obiettivoSettimana) || 5;
+}
+// Quanti allenamenti contano per l'obiettivo, settimana per settimana (chiave: il lunedì)
+function perObiettivo(lista) {
   const conta = new Map();
   for (const a of lista) {
     const k = A.inizioSettimana(new Date(a.inizio)).getTime();
+    if (A.eCorsa(a) && k < DAL_5) continue;
     conta.set(k, (conta.get(k) || 0) + 1);
   }
-  const giorno = 7 * 86400000;
+  return conta;
+}
+const settimanaPrima = (k) => { const d = new Date(k); d.setDate(d.getDate() - 7); return d.getTime(); };
+
+// Settimane consecutive con l'obiettivo centrato. La settimana in corso conta solo se è già
+// centrata: finché è aperta non rompe la serie.
+export function settimaneDiFila(lista = A.tutti(), al = new Date()) {
+  const conta = perObiettivo(lista);
+  const centrata = (k) => (conta.get(k) || 0) >= obiettivoSettimana(k);
   let k = A.inizioSettimana(al).getTime();
-  let n = 0;
-  if ((conta.get(k) || 0) >= ob) n++;
-  for (k -= giorno; (conta.get(k) || 0) >= ob; k -= giorno) n++;
+  let n = centrata(k) ? 1 : 0;
+  for (k = settimanaPrima(k); centrata(k); k = settimanaPrima(k)) n++;
   return n;
 }
-export function allenamentiQuestaSettimana(lista = A.soloPesi()) {
+export function allenamentiQuestaSettimana(lista = A.tutti()) {
   const da = A.inizioSettimana().getTime();
   return lista.filter((a) => new Date(a.inizio).getTime() >= da).length;
 }
@@ -64,18 +74,15 @@ function primoCarico(crono, kg) {
   return null;
 }
 // Settimana in cui la serie di settimane centrate ha raggiunto n
-function settimanaFila(crono, n) {
-  const ob = obiettivoSettimana(), giorno = 7 * 86400000;
-  const conta = new Map();
-  for (const a of crono) { const k = A.inizioSettimana(new Date(a.inizio)).getTime(); conta.set(k, (conta.get(k) || 0) + 1); }
-  const chiavi = Array.from(conta.keys()).sort((x, y) => x - y);
+function settimanaFila(lista, n) {
+  const conta = perObiettivo(lista);
   let fila = 0, ultimaCentrata = null;
-  for (const k of chiavi) {
-    if (conta.get(k) < ob) { fila = 0; continue; }
-    fila = ultimaCentrata !== null && k - ultimaCentrata === giorno && fila ? fila + 1 : 1;
+  for (const k of Array.from(conta.keys()).sort((x, y) => x - y)) {
+    if (conta.get(k) < obiettivoSettimana(k)) { fila = 0; continue; }
+    fila = ultimaCentrata !== null && settimanaPrima(k) === ultimaCentrata && fila ? fila + 1 : 1;
     ultimaCentrata = k;
     if (fila === n) {
-      const ultimo = crono.filter((a) => A.inizioSettimana(new Date(a.inizio)).getTime() === k).pop();
+      const ultimo = dalPrimo(lista).filter((a) => A.inizioSettimana(new Date(a.inizio)).getTime() === k).pop();
       return luogo(ultimo, `Settimana dal ${new Date(k).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}`);
     }
   }
@@ -91,9 +98,10 @@ function costruisci(g, valore, dove, anno = '') {
   };
 }
 
-// Per ogni gruppo: i traguardi presi (con dove) e il prossimo, con quanto manca
-export function traguardi(lista = A.soloPesi(), al = new Date()) {
-  const crono = dalPrimo(lista);
+// Per ogni gruppo: i traguardi presi (con dove) e il prossimo, con quanto manca.
+// Le corse contano solo per le settimane di fila, come nell'obiettivo; il resto guarda ai pesi.
+export function traguardi(lista = A.tutti(), al = new Date()) {
+  const crono = dalPrimo(lista).filter((a) => !A.eCorsa(a));
   let volume = 0, kgMax = 0;
   for (const a of crono) {
     volume += A.statistiche(a).volume;
@@ -109,7 +117,7 @@ export function traguardi(lista = A.soloPesi(), al = new Date()) {
     costruisci(yTon, Math.floor(volAnno / 1000), (s) => sogliaVolume(cronoAnno, s), anno),
     costruisci(gAll, crono.length, (s) => nEsimo(crono, s)),
     costruisci(gTon, Math.floor(volume / 1000), (s) => sogliaVolume(crono, s)),
-    costruisci(gFila, settimaneDiFila(lista, al), (s) => settimanaFila(crono, s)),
+    costruisci(gFila, settimaneDiFila(lista, al), (s) => settimanaFila(lista, s)),
     costruisci(gKg, kgMax, (s) => primoCarico(crono, s)),
   ];
 }
@@ -146,7 +154,7 @@ export function pagella(w) {
     if (ultimo) { const v = A.statistiche(ultimo).volume; if (v) volumePerc = Math.round(((vol - v) / v) * 100); }
   }
   // traguardi sbloccati da questo allenamento
-  const vecchi = A.soloPesi().filter((a) => a.id !== w.id && new Date(a.inizio) < al);
+  const vecchi = A.tutti().filter((a) => a.id !== w.id && new Date(a.inizio) < al);
   const prima = idPresi(traguardi(vecchi, al));
   const nuovi = traguardi([w, ...vecchi], al).flatMap((g) => g.presi).filter((p) => !prima.has(p.id));
   // quota di serie fatte su quelle previste (le non spuntate non si salvano, resta il numero)

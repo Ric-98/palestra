@@ -12,14 +12,17 @@ i campi di "corsa" tranne durata e distanza):
     "km":   [ { "durata": "7:30", "passo": "7:30", "bpm": 145 } ],
     "zone": [ { "zona": 2, "durata": "12:00", "da": 139, "a": 150 } ] } }
 
-In "corsa" può esserci anche "seduta": l'id della seduta del piano che la corsa completa.
-
-Il piano sta nello stesso file:  aggiungi-corsa.py --piano piano.json [--scrivi]
-{ "titolo": "", "obiettivo": "", "zona": {"da": 139, "a": 150}, "regole": [""],
-  "sedute": [ { "id": "s1", "titolo": "", "ritmo": "", "nota": "", "blocchi": [
-    { "tipo": "camminata", "min": 5 },
-    { "ripeti": 4, "tratti": [ { "tipo": "corsa", "min": 5 }, { "tipo": "camminata", "min": 2 } ] } ] } ] }
-Gli id delle sedute già fatte non si cambiano e non si tolgono: le corse ci puntano.
+Il piano sta nello stesso file e si rivede dopo ogni corsa: aggiungi-corsa.py --piano piano.json [--scrivi]
+{ "titolo": "", "obiettivo": "", "aggiornato": "AAAA-MM-GG", "motivo": "perché la prossima è così",
+  "zona": {"da": 139, "a": 150}, "regole": [""],
+  "prossima": { "titolo": "", "ritmo": "", "nota": "", "blocchi": [
+      { "tipo": "camminata", "min": 5 },
+      { "ripeti": 4, "tratti": [ { "tipo": "corsa", "min": 5 }, { "tipo": "camminata", "min": 2 } ] } ],
+    "breve": { "titolo": "", "blocchi": [] } },
+  "poi": [ { "titolo": "", "nota": "", "tappa": false } ],
+  "fatte": [ { "corsa": "corsa-AAAA-MM-GG-OOMM", "esito": "com'è andata e cosa cambia" } ] }
+Solo "prossima" è decisa nei dettagli; "poi" è un'indicazione. In "fatte" ci va ogni corsa già
+considerata: finché l'ultima manca, l'app avvisa che il piano è da rivedere.
 
 Tocca solo corse.json e solo la corsa con lo stesso inizio: le altre voci restano identiche.
 """
@@ -58,7 +61,7 @@ def prepara(v):
     if inizio > datetime.now(inizio.tzinfo):
         raise ValueError("la corsa è nel futuro")
     c = tratto(v["corsa"])
-    ignoti = set(c) - {"durataSec", "passoSec", "distanzaM", "blocchi", "km", "zone", "seduta", *NUMERI}
+    ignoti = set(c) - {"durataSec", "passoSec", "distanzaM", "blocchi", "km", "zone", *NUMERI}
     if ignoti:
         raise ValueError(f"campi sconosciuti: {sorted(ignoti)}")
     for k in ("blocchi", "km", "zone"):
@@ -139,17 +142,22 @@ def scrivi(dati, sha, messaggio):
 
 
 def controlla_piano(p, corse):
-    err = []
-    ids = [s.get("id") for s in p.get("sedute", [])]
-    if not p.get("titolo") or not ids:
-        return ["servono titolo e sedute"]
-    if len(set(ids)) != len(ids) or not all(ids):
-        err.append("id delle sedute mancanti o ripetuti")
-    for s in p["sedute"]:
+    err = [f"manca {k}" for k in ("titolo", "obiettivo", "motivo", "aggiornato", "prossima") if not p.get(k)]
+    if err:
+        return err
+    datetime.strptime(p["aggiornato"], "%Y-%m-%d")
+    for nome, s in (("prossima", p["prossima"]), ("breve", p["prossima"].get("breve"))):
+        if s is None:
+            continue
         tratti = [t for b in s.get("blocchi", []) for t in b.get("tratti", [b])]
         if not s.get("titolo") or not tratti or any(t.get("tipo") not in ("corsa", "camminata") or not t.get("min", 0) > 0 for t in tratti):
-            err.append(f"seduta {s.get('id')}: servono titolo e blocchi validi")
-    err += [f"manca la seduta {c['corsa']['seduta']}, già fatta con {c['id']}" for c in corse if c["corsa"].get("seduta") and c["corsa"]["seduta"] not in ids]
+            err.append(f"{nome}: servono titolo e blocchi validi")
+    if any(not s.get("titolo") for s in p.get("poi", [])):
+        err.append("in poi manca un titolo")
+    ids = {c["id"] for c in corse}
+    fatte = [f.get("corsa") for f in p.get("fatte", [])]
+    err += [f"in fatte c'è {f}, che non è fra le corse" for f in fatte if f not in ids]
+    err += [f"in fatte manca {i}" for i in sorted(ids) if i not in fatte]
     return err
 
 
@@ -159,7 +167,7 @@ def main_piano(percorso):
     err = controlla_piano(piano, dati["corse"])
     if err:
         sys.exit("Il piano non va bene:\n- " + "\n- ".join(err))
-    print(f"Piano «{piano['titolo']}», {len(piano['sedute'])} sedute; corse invariate: {len(dati['corse'])}")
+    print(f"Piano «{piano['titolo']}», prossima: {piano['prossima']['titolo']}; corse invariate: {len(dati['corse'])}")
     if "--scrivi" not in sys.argv:
         print("Prova: non ho scritto nulla. Per scrivere aggiungi --scrivi.")
         return
@@ -178,9 +186,6 @@ def main():
     if err:
         sys.exit("I numeri non tornano, ricontrolla gli screenshot:\n- " + "\n- ".join(err))
     dati, sha = leggi()
-    seduta = voce["corsa"].get("seduta")
-    if seduta and seduta not in [s["id"] for s in dati.get("piano", {}).get("sedute", [])]:
-        sys.exit(f"La seduta {seduta} non è nel piano")
     gia = next((x for x in dati["corse"] if x["id"] == voce["id"]), None)
     print(json.dumps(voce, ensure_ascii=False, indent=1))
     if gia == voce:

@@ -85,7 +85,7 @@ function bloccoCostanza() {
       <span class="cs-testo">
         <span class="cs-titolo">${fatti} di ${ob} questa settimana</span>
         <span class="cs-sub">${fila ? `${fila} ${fila === 1 ? 'settimana' : 'settimane'} di fila con l'obiettivo centrato` : fatti >= ob ? 'Obiettivo centrato' : `${ob - fatti === 1 ? 'Ne manca' : 'Ne mancano'} ${ob - fatti} per centrare l'obiettivo`}</span>
-        <span class="cs-modifica">Obiettivo: ${ob} a settimana</span>
+        <span class="cs-modifica">Obiettivo: ${ob} a settimana, corsa compresa</span>
       </span>
     </button>`;
 }
@@ -164,7 +164,8 @@ export function renderProfilo(el) {
 
   el.innerHTML = html`
     <header class="page-head">
-      <h1 class="page-title">Profilo</h1>
+      <button type="button" class="icon-btn" id="btn-back" aria-label="Indietro">${raw(icone.indietro)}</button>
+      <h1 class="page-title" style="font-size:24px">Profilo</h1>
       <button type="button" class="icon-btn" id="btn-nome" aria-label="Modifica nome">${raw(icone.matita)}</button>
     </header>
 
@@ -283,6 +284,7 @@ export function renderProfilo(el) {
   `.toString();
 
   // --- eventi ---
+  el.querySelector('#btn-back').onclick = () => vai('/home');
   collegaGraficoSettimanale(el, () => { const y = window.scrollY; renderProfilo(el); window.scrollTo(0, y); });
   el.querySelectorAll('[data-vai]').forEach((b) => { b.onclick = () => vai(b.dataset.vai); });
   const ridisegna = () => { const y = window.scrollY; renderProfilo(el); window.scrollTo(0, y); };
