@@ -11,6 +11,7 @@ import * as P from '../progressione.js';
 import { inviaPiano } from '../sync.js';
 import { scegliEsercizio } from './scegli.js';
 import { segnaAppenaFinito } from './storico.js';
+import { spazioTastiera } from '../schermo.js';
 
 let w = null;
 let prevCache = {};
@@ -151,6 +152,7 @@ function cardEsercizio(i) {
       </div>
       ${rigaNote(e)}
       ${rigaCoach(e, i)}
+      ${e.scheda ? html`<p class="scheda-riga"><span>Scheda</span>${e.scheda}</p>` : ''}
       <div class="set-table">
         <div class="set-row head"><span>N.</span><span>Precedente</span><span>Kg</span><span>Reps</span><span>RPE</span><span>${raw(icone.check)}</span></div>
         ${e.serie.map((_, j) => rigaSet(e, i, j))}
@@ -598,7 +600,7 @@ function aggiungiEsercizio() {
   scegliEsercizio({
     blocchi: (s && s.extra) || [],
     onScelta: (id) => {
-      w.esercizi.push(C.esercizioDaPiano({ ex: id, serie: '3x10' }));
+      w.esercizi.push(C.esercizioDaPiano({ ex: id, serie: '3x10', libero: true }));
       calcolaCache(); salva(); ridisegnaTutto();
       setTimeout(() => el.querySelector(`#ex-${w.esercizi.length - 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     },
@@ -762,6 +764,7 @@ function bind() {
     const inp = ev.target.closest('.set-in');
     if (!inp) return;
     document.body.classList.add('tastiera');
+    spazioTastiera(true); // anche all'ultimo esercizio la pagina deve poter scorrere
     setTimeout(() => inp.select(), 0);
   });
   root.addEventListener('focusout', () => {
@@ -798,6 +801,7 @@ export function renderAllena(elemento) {
     stop();
     if (!chiuso) salvaSubito();
     document.body.classList.remove('in-allenamento', 'tastiera');
+    spazioTastiera(false);
     bloccaAutoAggiornamento(false);
     T.schermoAccesoDurante(false);
   };

@@ -7,6 +7,7 @@ import { inviaPiano, aggiornaPiano, quandoArrivanoDati } from './sync.js';
 import { aggiornaCorse } from './corse.js';
 import { aggiornaSalute } from './salute.js';
 import { aggiornaPesi } from './misure.js';
+import { avviaSchermo } from './schermo.js';
 import { conta, toast } from './ui.js';
 import { inCorso } from './corrente.js';
 import { formattaOrologio } from './allenamenti.js';
@@ -135,6 +136,7 @@ function tempoBarraCorso() {
   document.getElementById('bc-tempo').textContent = !t.attivo ? '' : t.restante > 0 ? formattaOrologio(t.restante) : 'riposo finito';
 }
 ascoltaRiposo(tempoBarraCorso);
+avviaSchermo();
 
 // ---- Titolo che reagisce allo scorrimento (stile iOS) ----
 // Tirando la pagina oltre l'inizio il titolo grande si allunga un poco (l'elastico è quello di

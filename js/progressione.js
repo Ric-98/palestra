@@ -4,8 +4,10 @@
 // - Doppia progressione: si sale di carico quando TUTTE le serie allenanti arrivano al massimo
 //   del range della scheda (basta toccarlo, non superarlo) e nessuna è sopra RPE 9.
 //   Dopo l'aumento si riparte dal fondo del range.
+// - In massa, se tutte sono al massimo e almeno una l'ha superato, si sale anche a RPE 10:
+//   le reps in più della scheda sono già il margine (Riccardo, 29.12.2026).
 // - Se tutte le serie con RPE segnato erano a RPE 7 o meno: salto doppio.
-// - Range chiuso ma con qualche serie sopra RPE 9: si riconferma, senza ancora salire.
+// - Range chiuso senza superarlo, ma con qualche serie sopra RPE 9: si riconferma, senza ancora salire.
 // - Dentro il range: stesso carico, una rep in più sulle serie rimaste sotto il massimo.
 //   Con due o più serie a RPE 10 basta una rep in più su una serie sola.
 // - Serie che calano (prima piena, ultime sotto il minimo): stesso carico, obiettivo tenere.
@@ -127,6 +129,11 @@ const FRASI = {
     'Hai finito le reps, non la forza. {kg} kg e si riparte da {min}.',
     'Tutte le serie al massimo. Oggi {kg} kg, senza pensarci troppo.',
   ],
+  superato: [
+    'La volta scorsa hai superato le reps della scheda. Oggi {kg} kg e si riparte da {min}.',
+    'Hai fatto più reps del massimo previsto: il carico è pronto a salire. Oggi {kg} kg.',
+    'Oltre il range della scheda, quindi si sale: {kg} kg, da {min} reps in su.',
+  ],
   saliFiducia: [
     'Le ultime {n} volte che hai alzato qui l\'hai tenuto. Oggi {kg} kg: rifallo.',
     'Qui quando sali non torni indietro. {kg} kg, ce la fai.',
@@ -215,6 +222,7 @@ export function consiglio(e, escludiId = null, usate = null) {
   if (!conRange.length || !kgRef) return null; // senza range o senza kg (corpo libero) niente consiglio
 
   const tuttiAlMax = conRange.every((c) => c.reps >= c.rr.max);
+  const superato = f === 'massa' && tuttiAlMax && conRange.some((c) => c.reps > c.rr.max);
   const nessunoSopra9 = confronti.every((c) => c.rpe === null || c.rpe <= 9);
   const rpeNoti = confronti.filter((c) => c.rpe !== null);
   const tuttiFacili = rpeNoti.length === confronti.length && rpeNoti.every((c) => c.rpe <= 7);
@@ -257,7 +265,7 @@ export function consiglio(e, escludiId = null, usate = null) {
     return { tipo: 'ripresa', testo: parla(FRASI.ripresa, come), serie: come, passo: p, trend: null, fase: f };
   }
 
-  if (tuttiAlMax && nessunoSopra9) {
+  if (tuttiAlMax && (nessunoSopra9 || superato)) {
     const salta = (f === 'massa' && tuttiFacili) ? p * 2 : p;
     const kgNuovo = arrotonda(kgRef + salta, unita);
     if (f === 'definizione' && !(rpeMax !== null && rpeMax <= 8)) {
@@ -266,8 +274,8 @@ export function consiglio(e, escludiId = null, usate = null) {
       tipo = salta > p ? 'doppio' : 'sali';
       v.kg = fmt(kgNuovo);
       const fid = aumentiTenuti(lista);
-      let pool = f === 'definizione' ? FRASI.saliDef : tipo === 'doppio' ? FRASI.doppio : FRASI.sali;
-      if (tipo === 'sali' && f === 'massa' && fid.n >= 2 && fid.ok / fid.n >= 0.7) { pool = FRASI.saliFiducia; v.n = fid.n; }
+      let pool = f === 'definizione' ? FRASI.saliDef : tipo === 'doppio' ? FRASI.doppio : nessunoSopra9 ? FRASI.sali : FRASI.superato;
+      if (tipo === 'sali' && f === 'massa' && nessunoSopra9 && fid.n >= 2 && fid.ok / fid.n >= 0.7) { pool = FRASI.saliFiducia; v.n = fid.n; }
       serie = salite(salta);
       testo = parla(pool, serie);
       return { tipo, testo, serie, kgNuovo, passo: p, trend, fase: f };

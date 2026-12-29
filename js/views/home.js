@@ -28,7 +28,7 @@ function scheda({ id, titolo, valore, stato = '', tono = '', spenta = false, sub
 function testoPeso() {
   const p = peso(), u = M.ultimi().peso;
   if (u === undefined) return '';
-  if (p.stato === 'insufficienti') return `Peso ${kg(A.num(u))} kg · per l'andamento servono ${p.servono} pesate ogni 2 settimane: ${p.pesate} nelle ultime due, ${p.prima} nelle due prima`;
+  if (p.stato === 'insufficienti') return `Peso ${A.formattaKg(A.num(u))} kg · per l'andamento servono ${p.servono} pesate ogni 2 settimane: ${p.pesate} nelle ultime due, ${p.prima} nelle due prima`;
   return `Peso medio ${kg(p.kg)} kg, ${perc(p.perc)} a settimana: ${{ dentro: 'al ritmo giusto', sopra: 'sopra il ritmo', sotto: 'sotto il ritmo' }[p.stato]} per la ${fase() === 'definizione' ? 'definizione' : 'massa'}`;
 }
 

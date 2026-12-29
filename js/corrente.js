@@ -30,6 +30,17 @@ export function salvaPrefEsercizio(exId, patch) {
   store.set('prefEsercizi', tutte);
 }
 
+// "2 × 6–10 + 1 × 12": la scheda in una riga, con le serie uguali di fila messe insieme
+function schedaInRiga(serie) {
+  const g = [];
+  for (const s of serie) {
+    if (s.tipo === 'W' || !s.reps) continue;
+    const u = g[g.length - 1];
+    if (u && u.reps === s.reps) u.n++; else g.push({ n: 1, reps: s.reps });
+  }
+  return g.map((x) => `${x.n} × ${x.reps.replace(/\s*-\s*/g, '–')}`).join(' + ');
+}
+
 // Da una voce della scheda ({ex, serie, superset, nota, avvicinamento}) a un esercizio del registro
 export function esercizioDaPiano(voce) {
   const cat = esercizio(voce.ex) || { id: voce.ex, nome: voce.ex, gruppo: '', riposo: 120 };
@@ -44,6 +55,7 @@ export function esercizioDaPiano(voce) {
     gruppo: cat.gruppo || '',
     superset: voce.superset || null,
     riposo: pref.riposo !== undefined ? pref.riposo : (cat.riposo || 120),
+    scheda: voce.libero ? '' : schedaInRiga(pianificate), // aggiunto a mano: non è nella scheda
     notaCoach: voce.nota || '', // della scheda: si legge e basta
     nota: '', // solo di oggi; quella fissa sta nelle preferenze dell'esercizio
     serie,
