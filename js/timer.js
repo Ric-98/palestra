@@ -187,7 +187,8 @@ function tick() {
   if (r <= 0 && !stato.suonato) {
     stato.suonato = true;
     salvaStato();
-    suonaFineRiposo();
+    // Rientrando nell'app a riposo già finito l'avviso è arrivato da un pezzo: suonare adesso confonde
+    if (r > -3 && document.visibilityState === 'visible') suonaFineRiposo();
   }
   notifica();
 }

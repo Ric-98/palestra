@@ -20,6 +20,7 @@ let coachCache = {}; // consiglio del coach per esercizio (calcolato all'apertur
 let frasiUsate = new Set(); // la stessa frase del coach non si ripete nello stesso allenamento
 let rpeRapido = null; // { i, j }: serie appena spuntata che aspetta il voto RPE
 let senzaKg = new WeakSet(); // serie avvisate che mancano i kg: al secondo tocco si accettano
+let aperto = null; // l'esercizio che stai facendo: è l'unico riquadro grande, gli altri sono una riga
 let primoDisegno = false; // le frasi del coach entrano animate solo alla prima apertura
 let orologio = null;
 let salvaTimer = null;
@@ -138,34 +139,82 @@ function rigaCoach(e, i) {
     </div>`;
 }
 
+// ---- Un esercizio per volta ----
+const daFare = (e) => e.serie.some((s) => !s.fatto);
+// Dopo l'ultima serie spuntata, il primo esercizio che ne ha ancora; se è tutto fatto resta l'ultimo
+function esercizioAdesso() {
+  const ultimo = w.esercizi.map((e) => e.serie.some((s) => s.fatto)).lastIndexOf(true);
+  const g = ultimo < 0 ? null : gruppoDi(ultimo);
+  if (g && w.esercizi.slice(g.da, g.a + 1).some(daFare)) return w.esercizi[g.da];
+  return w.esercizi.slice(ultimo + 1).find(daFare) || w.esercizi.find(daFare) || w.esercizi[Math.max(0, ultimo)] || null;
+}
+function eAperto(i) {
+  if (w.modifica) return true;
+  const k = w.esercizi.indexOf(aperto);
+  if (k < 0) return false;
+  const g = gruppoDi(i);
+  return k >= g.da && k <= g.a; // una superserie si apre intera
+}
+function apri(e) {
+  aperto = e;
+  rpeRapido = null;
+  el.querySelector('#esercizi').innerHTML = listaEsercizi().join('');
+  vaiAllAperto(true);
+}
+function vaiAllAperto(piano = false) {
+  const i = w.esercizi.indexOf(aperto);
+  if (i < 0) return;
+  const c = el.querySelector(`#ex-${i}`);
+  if (c) (c.closest('.ss-gruppo') || c).scrollIntoView({ block: 'start', behavior: piano ? 'smooth' : 'auto' });
+}
+// Finito il riquadro aperto si passa da soli al prossimo
+function avantiSeFinito() {
+  const k = w.esercizi.indexOf(aperto);
+  if (w.modifica || k < 0 || rpeRapido) return; // c'è ancora un voto da dare
+  const g = gruppoDi(k);
+  if (w.esercizi.slice(g.da, g.a + 1).some(daFare)) return;
+  const e = w.esercizi.slice(g.a + 1).find(daFare) || w.esercizi.find(daFare);
+  if (e) apri(e);
+}
+function rigaChiusa(i) {
+  const e = w.esercizi[i], tot = e.serie.length, n = e.serie.filter((s) => s.fatto).length;
+  return html`<button type="button" class="ex-chiuso ${tot && n === tot ? 'fatto' : ''}" data-azione="apri" data-ex="${i}" id="ex-${i}">
+      <span class="ex-chiuso-nome">${sigla(i) ? html`<span class="tag-ss">${sigla(i)}</span> ` : ''}${e.nome}</span>
+      <span class="ex-chiuso-n">${tot && n === tot ? raw(icone.check) : n ? `${n} di ${tot}` : e.scheda || `${tot} serie`}</span>
+    </button>`;
+}
+
 function cardEsercizio(i) {
   const e = w.esercizi[i];
+  if (!eAperto(i)) return rigaChiusa(i);
+  const g = w.modifica;
+  const riposo = primoDiSuperset(i) ? '' : html`<button type="button" class="pill" data-azione="riposo" data-ex="${i}">${raw(icone.timer)} ${g ? 'Riposo: ' : ''}${fmtRiposo(e.riposo)}</button>`;
+  const nota = html`<button type="button" class="pill" data-azione="nota" data-ex="${i}">${raw(icone.nota)} Nota</button>`;
+  const scheda = e.scheda ? html`<p class="scheda-riga"><span>Scheda</span>${e.scheda}</p>` : '';
   return html`
-    <section class="ex-card" data-ex="${i}" id="ex-${i}">
+    <section class="ex-card ${g ? '' : 'grande'}" data-ex="${i}" id="ex-${i}">
       <div class="ex-head">
         <div class="ex-name">${sigla(i) ? html`<span class="tag-ss">${sigla(i)}</span> ` : ''}${e.nome}</div>
         <button type="button" class="icon-btn small" data-azione="menu-ex" data-ex="${i}" aria-label="Opzioni esercizio">${raw(icone.punti)}</button>
       </div>
-      <div class="ex-tools">
-        ${primoDiSuperset(i) ? '' : html`<button type="button" class="pill" data-azione="riposo" data-ex="${i}">${raw(icone.timer)} Riposo: ${fmtRiposo(e.riposo)}</button>`}
-        <button type="button" class="pill" data-azione="nota" data-ex="${i}">${raw(icone.nota)} Nota</button>
-      </div>
+      ${g ? html`<div class="ex-tools">${riposo}${nota}</div>` : html`<div class="ex-guida">${scheda}${riposo}</div>`}
       ${rigaNote(e)}
       ${rigaCoach(e, i)}
-      ${e.scheda ? html`<p class="scheda-riga"><span>Scheda</span>${e.scheda}</p>` : ''}
+      ${g ? scheda : ''}
       <div class="set-table">
-        <div class="set-row head"><span>N.</span><span>Precedente</span><span>Kg</span><span>Reps</span><span>RPE</span><span>${raw(icone.check)}</span></div>
+        <div class="set-row head"><span>N.</span><span>${g ? 'Precedente' : 'Ultima'}</span><span>Kg</span><span>Reps</span><span>RPE</span><span>${raw(icone.check)}</span></div>
         ${e.serie.map((_, j) => rigaSet(e, i, j))}
       </div>
-      <button type="button" class="btn block small" data-azione="add-set" data-ex="${i}">+ Aggiungi serie</button>
+      ${g ? html`<button type="button" class="btn block small" data-azione="add-set" data-ex="${i}">+ Aggiungi serie</button>`
+        : html`<div class="ex-coda"><button type="button" data-azione="add-set" data-ex="${i}">+ Serie</button><button type="button" data-azione="nota" data-ex="${i}">+ Nota</button></div>`}
     </section>`;
 }
 
 function listaEsercizi() {
-  return gruppi().map((g) => {
+  return gruppi().flatMap((g) => {
     const carte = [];
     for (let i = g.da; i <= g.a; i++) carte.push(cardEsercizio(i));
-    if (g.a === g.da) return carte[0];
+    if (g.a === g.da || !eAperto(g.da)) return carte;
     return html`<div class="ss-gruppo"><p class="ss-testa"><strong>Superserie ${w.esercizi[g.da].superset}</strong> riposo solo dopo ${sigla(g.a)}</p>${carte}</div>`;
   });
 }
@@ -202,9 +251,8 @@ function layout() {
       </div>
       <div class="allena-stats">
         <div><span>Durata</span><strong id="st-durata">0:00</strong></div>
-        <div><span>Volume</span><strong id="st-volume">0 kg</strong></div>
-        <div><span>Serie</span><strong id="st-serie">0</strong></div>
-        ${w.modifica ? '' : html`<div><span>Fine</span><strong id="st-fine">—</strong></div>`}
+        ${w.modifica ? html`<div><span>Volume</span><strong id="st-volume">0 kg</strong></div>
+        <div><span>Serie</span><strong id="st-serie">0</strong></div>` : html`<div><span>Fine</span><strong id="st-fine">—</strong></div>`}
       </div>
     </div>
     <div id="sento">${rigaSento()}</div>
@@ -216,9 +264,11 @@ function layout() {
 }
 
 function aggiornaStats() {
-  const st = A.statistiche({ ...w, fine: new Date().toISOString() });
-  el.querySelector('#st-volume').textContent = `${st.volume.toLocaleString('it-IT')} kg`;
-  el.querySelector('#st-serie').textContent = String(st.serie);
+  if (w.modifica) {
+    const st = A.statistiche(w);
+    el.querySelector('#st-volume').textContent = `${st.volume.toLocaleString('it-IT')} kg`;
+    el.querySelector('#st-serie').textContent = String(st.serie);
+  }
   aggiornaManca();
 }
 // Tempo che manca: per ogni set non ancora spuntato 40 secondi di lavoro più il suo riposo
@@ -495,7 +545,7 @@ async function menuEsercizio(i) {
   if (v === 'giu') sposta(i, 1);
   if (v === 'rimuovi') {
     const ok = await conferma({ titolo: 'Rimuovere ' + e.nome + '?', ok: 'Rimuovi', pericoloso: true });
-    if (ok) { w.esercizi.splice(i, 1); salva(); ridisegnaTutto(); }
+    if (ok) { w.esercizi.splice(i, 1); salva(); if (!w.esercizi.includes(aperto)) aperto = esercizioAdesso(); ridisegnaTutto(); }
   }
 }
 // Nota di oggi (resta in questo allenamento) e nota fissa (torna ogni volta). Un tocco le sposta.
@@ -570,6 +620,7 @@ function votaRpe(i, j, voto) {
   rpeRapido = null;
   salva(); ridisegnaRiga(i, j);
   stimoloRpe(i, j);
+  setTimeout(() => { if (!chiuso && el.querySelector('#esercizi')) avantiSeFinito(); }, 450); // il tempo di vedere il voto
 }
 // RPE basso su una serie e ce n'è ancora un'altra da fare: il coach spinge
 function stimoloRpe(i, j) {
@@ -601,12 +652,14 @@ function aggiungiEsercizio() {
     blocchi: (s && s.extra) || [],
     onScelta: (id) => {
       w.esercizi.push(C.esercizioDaPiano({ ex: id, serie: '3x10', libero: true }));
+      aperto = w.esercizi[w.esercizi.length - 1];
       calcolaCache(); salva(); ridisegnaTutto();
       setTimeout(() => el.querySelector(`#ex-${w.esercizi.length - 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     },
     onBlocco: (blocco) => {
       for (const v of blocco.esercizi) w.esercizi.push(C.esercizioDaPiano(v));
-      calcolaCache(); salva(); ridisegnaTutto();
+      aperto = w.esercizi[w.esercizi.length - blocco.esercizi.length] || aperto;
+      calcolaCache(); salva(); ridisegnaTutto(); vaiAllAperto(true);
       toast(blocco.nome + ' aggiunto');
     },
   });
@@ -697,13 +750,9 @@ function soloNumero(v, decimali) {
   return resto.length ? `${intero},${resto.join('')}` : intero;
 }
 
-// Riaprendo a metà allenamento si torna alla prima serie da fare dopo l'ultima spuntata
+// Riaprendo a metà allenamento si torna all'esercizio che stavi facendo
 function vaiDoveEriArrivato() {
-  const tutte = w.esercizi.flatMap((e, i) => e.serie.map((s, j) => ({ i, j, fatto: s.fatto })));
-  const ultima = tutte.map((x) => x.fatto).lastIndexOf(true);
-  if (ultima < 0) return;
-  const qui = tutte.slice(ultima + 1).find((x) => !x.fatto) || tutte.find((x) => !x.fatto);
-  if (qui) el.querySelector(`#ex-${qui.i} .set-row[data-set="${qui.j}"]`)?.scrollIntoView({ block: 'center' });
+  if (w.esercizi.some((e) => e.serie.some((s) => s.fatto))) vaiAllAperto();
 }
 
 function bind() {
@@ -721,6 +770,7 @@ function bind() {
     const i = Number(b.dataset.ex), j = Number(b.dataset.set);
     switch (b.dataset.azione) {
       case 'check': return spunta(i, j);
+      case 'apri': return apri(w.esercizi[i]);
       case 'usa-prev': return usaPrecedente(i, j);
       case 'tipo': return tipoSet(i, j);
       case 'rpe': return rpeSet(i, j);
@@ -783,6 +833,7 @@ export function renderAllena(elemento) {
   chiuso = false;
   primoDisegno = true;
   calcolaCache();
+  aperto = esercizioAdesso();
   document.body.classList.add('in-allenamento');
   bloccaAutoAggiornamento(true);
   T.schermoAccesoDurante(true);

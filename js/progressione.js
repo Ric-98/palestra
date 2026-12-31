@@ -2,14 +2,13 @@
 //
 // Regole (decise con Riccardo, dicembre 2026):
 // - Doppia progressione: si sale di carico quando TUTTE le serie allenanti arrivano al massimo
-//   del range della scheda (basta toccarlo, non superarlo) e nessuna è sopra RPE 9.
-//   Dopo l'aumento si riparte dal fondo del range.
-// - In massa, se tutte sono al massimo e almeno una l'ha superato, si sale anche a RPE 10:
-//   le reps in più della scheda sono già il margine (Riccardo, 29.12.2026).
-// - Se tutte le serie con RPE segnato erano a RPE 7 o meno: salto doppio.
-// - Range chiuso senza superarlo, ma con qualche serie sopra RPE 9: si riconferma, senza ancora salire.
+//   del range della scheda (basta toccarlo, non superarlo). Dopo l'aumento si riparte dal
+//   fondo del range. In massa si sale qualunque sia l'RPE (Riccardo, 31.12.2026).
+// - Se tutte le serie con RPE segnato erano a RPE 8 o meno: salto doppio (Riccardo, 31.12.2026).
+// - La frase dice sempre quante reps mancano davvero per salire, contate su tutte le serie:
+//   mai "basta una rep" se ne mancano di più (Riccardo, 31.12.2026).
 // - Dentro il range: stesso carico, una rep in più sulle serie rimaste sotto il massimo.
-//   Con due o più serie a RPE 10 basta una rep in più su una serie sola.
+//   Con due o più serie a RPE 10 l'obiettivo di oggi è una rep in più su una serie sola.
 // - Serie che calano (prima piena, ultime sotto il minimo): stesso carico, obiettivo tenere.
 // - Una serie sola sotto il minimo: stesso carico, una rep in più su quella.
 // - Almeno metà delle serie sotto il minimo: si tiene il carico, frase di sostegno. L'RPE 10 da
@@ -129,6 +128,11 @@ const FRASI = {
     'Hai finito le reps, non la forza. {kg} kg e si riparte da {min}.',
     'Tutte le serie al massimo. Oggi {kg} kg, senza pensarci troppo.',
   ],
+  chiuso: [
+    'Hai chiuso tutte le serie. Oggi si sale a {kg} kg.',
+    'Scheda chiusa in ogni serie: il carico sale a {kg} kg.',
+    'Tutte le reps fatte, anche spingendo forte. Oggi {kg} kg.',
+  ],
   superato: [
     'La volta scorsa hai superato le reps della scheda. Oggi {kg} kg e si riparte da {min}.',
     'Hai fatto più reps del massimo previsto: il carico è pronto a salire. Oggi {kg} kg.',
@@ -139,8 +143,8 @@ const FRASI = {
     'Qui quando sali non torni indietro. {kg} kg, ce la fai.',
   ],
   doppio: [
-    'La volta scorsa era una passeggiata. Salto doppio: {kg} kg.',
-    'RPE bassi dappertutto: ne avevi parecchie in canna. Oggi {kg} kg.',
+    'La volta scorsa avevi margine in tutte le serie. Salto doppio: {kg} kg.',
+    'Tutto chiuso con reps ancora in canna in ogni serie. Oggi {kg} kg.',
   ],
   saliDef: [
     'Anche in definizione hai margine. Prova {kg} kg: se non va, tieni il carico.',
@@ -150,18 +154,14 @@ const FRASI = {
     'Sei in definizione e tieni {kg} kg pieni. Questo è vincere.',
   ],
   reps: [
-    'Stesso carico, ma oggi una rep in più dove manca. Non accontentarti.',
-    '{kg} kg ancora: porta tutte le serie a {max}, poi si sale.',
-    'Sei a un passo dal salto: chiudi il range e i {kg} kg diventano {kgSu}.',
-  ],
-  conferma: [
-    'Range chiuso, ma al limite. Rifallo con un filo di margine e i {kg} kg diventano {kgSu}.',
-    'Le reps ci sono tutte. Confermale a {kg} kg, poi si sale.',
+    'Per salire a {kgSu} kg servono {pieno}: {mancano}. Oggi una in più dove sei sotto.',
+    '{mancano2} per chiudere {pieno} e passare a {kgSu} kg. Oggi una in più dove sei sotto.',
+    'Stesso carico, una rep in più dove sei sotto. Con {pieno} si passa a {kgSu} kg: {mancano}.',
   ],
   limite: [
-    'Tutto nel range, spingendo al massimo. {kg} kg ancora: basta una rep in più.',
-    'Così si costruisce. Stesso carico, una rep in più su una serie.',
-    'Hai dato tutto e sei nel range. Oggi strappane una in più.',
+    'Tutto nel range, spingendo al massimo. Per i {kgSu} kg servono {pieno}: {mancano}. Oggi prendine una.',
+    '{mancano2} per chiudere {pieno} e passare a {kgSu} kg. Oggi prendine una.',
+    'Stesso carico, oggi una rep in più. Con {pieno} si passa a {kgSu} kg: {mancano}.',
   ],
   repsDef: [
     'Tieni {kg} kg e porta a casa le reps. In definizione conta questo.',
@@ -172,8 +172,8 @@ const FRASI = {
   ],
   unaSotto: [
     'Una serie è rimasta sotto il range. Stesso carico: oggi rientra anche quella.',
-    'Ci sei quasi: {kg} kg e una rep in più sulla serie rimasta corta.',
-    'Manca poco per avere tutte le serie nel range. Stesso carico, chiudi quella rimasta indietro.',
+    'Ancora {kg} kg: oggi una rep in più sulla serie rimasta corta.',
+    'Una serie è ancora sotto il minimo. Stesso carico, recupera quella.',
   ],
   sotto: [
     'La volta scorsa è stata dura. Stesso carico, testa bassa e si riprende.',
@@ -225,7 +225,7 @@ export function consiglio(e, escludiId = null, usate = null) {
   const superato = f === 'massa' && tuttiAlMax && conRange.some((c) => c.reps > c.rr.max);
   const nessunoSopra9 = confronti.every((c) => c.rpe === null || c.rpe <= 9);
   const rpeNoti = confronti.filter((c) => c.rpe !== null);
-  const tuttiFacili = rpeNoti.length === confronti.length && rpeNoti.every((c) => c.rpe <= 7);
+  const tuttiFacili = rpeNoti.length === confronti.length && rpeNoti.every((c) => c.rpe <= 8);
   const rpeMax = rpeNoti.length ? Math.max(...rpeNoti.map((c) => c.rpe)) : null;
   const sottoMin = conRange.filter((c) => c.reps < c.rr.min).length;
   const rpe10 = rpeNoti.filter((c) => c.rpe >= 10).length;
@@ -241,6 +241,12 @@ export function consiglio(e, escludiId = null, usate = null) {
   }
 
   const v = { kg: fmt(kgRef), min: minRange, max: maxRange, kgSu: fmt(arrotonda(kgRef + p, unita)) };
+  // quanto manca davvero per salire: tutte le serie al massimo del range
+  const manca = conRange.reduce((m, c) => m + Math.max(0, c.rr.max - c.reps), 0);
+  const massimi = conRange.map((c) => c.rr.max);
+  v.pieno = massimi.every((x) => x === massimi[0]) ? `${massimi.length} × ${massimi[0]}` : `${massimi.join(' + ')} rep`;
+  v.mancano = manca === 1 ? 'ti manca 1 rep' : `ti mancano ${manca} rep`;
+  v.mancano2 = manca === 1 ? 'Ti manca 1 rep' : `Ti mancano ${manca} rep`;
   let tipo, testo, serie;
   // aggiungi(c, j): la serie j prende una rep in più rispetto alla volta scorsa
   const stesse = (aggiungi) => confronti.map((c, j) => ({
@@ -255,7 +261,9 @@ export function consiglio(e, escludiId = null, usate = null) {
   const salite = (salto) => confronti.map((c) => (sottoIlMinimo(c)
     ? { kg: num(c.s.kg) || kgRef, reps: c.reps + 1 }
     : { kg: arrotonda((num(c.s.kg) || kgRef) + salto, unita), reps: c.rr ? c.rr.min : c.reps }));
-  const parla = (frasi, serieOggi) => riempi(scegli(frasi, chiave, usate) || soloNumeri(serieOggi), v);
+  // con reps fisse (es. 1 × 10 + 2 × 12) non c'è un fondo del range da cui ripartire
+  const unFondo = conRange.every((c) => c.rr.min === minRange && c.rr.min < c.rr.max);
+  const parla = (frasi, serieOggi) => riempi(scegli(unFondo ? frasi : frasi.filter((x) => !x.includes('{min}')), chiave, usate) || soloNumeri(serieOggi), v);
 
   // Esercizio fermo da più di 3 settimane (o con la scheda nuova): niente giudizi, si riparte
   const settimane = Math.floor((Date.now() - new Date(lista[0].data)) / (7 * 86400000));
@@ -265,7 +273,7 @@ export function consiglio(e, escludiId = null, usate = null) {
     return { tipo: 'ripresa', testo: parla(FRASI.ripresa, come), serie: come, passo: p, trend: null, fase: f };
   }
 
-  if (tuttiAlMax && (nessunoSopra9 || superato)) {
+  if (tuttiAlMax && (f === 'massa' || nessunoSopra9)) {
     const salta = (f === 'massa' && tuttiFacili) ? p * 2 : p;
     const kgNuovo = arrotonda(kgRef + salta, unita);
     if (f === 'definizione' && !(rpeMax !== null && rpeMax <= 8)) {
@@ -274,7 +282,7 @@ export function consiglio(e, escludiId = null, usate = null) {
       tipo = salta > p ? 'doppio' : 'sali';
       v.kg = fmt(kgNuovo);
       const fid = aumentiTenuti(lista);
-      let pool = f === 'definizione' ? FRASI.saliDef : tipo === 'doppio' ? FRASI.doppio : nessunoSopra9 ? FRASI.sali : FRASI.superato;
+      let pool = f === 'definizione' ? FRASI.saliDef : tipo === 'doppio' ? FRASI.doppio : nessunoSopra9 ? FRASI.sali : superato ? FRASI.superato : FRASI.chiuso;
       if (tipo === 'sali' && f === 'massa' && nessunoSopra9 && fid.n >= 2 && fid.ok / fid.n >= 0.7) { pool = FRASI.saliFiducia; v.n = fid.n; }
       serie = salite(salta);
       testo = parla(pool, serie);
@@ -293,9 +301,6 @@ export function consiglio(e, escludiId = null, usate = null) {
     serie = salite(piccolo);
     testo = parla(FRASI.fermo, serie);
     return { tipo, testo, serie, kgNuovo, passo: p, trend, fase: f };
-  } else if (tuttiAlMax && f === 'massa') {
-    tipo = 'conferma'; serie = stesse(nessuna);
-    testo = parla(FRASI.conferma, serie);
   } else if (sottoMin > 0 && f === 'massa') {
     tipo = 'calo'; serie = stesse(sottoIlMinimo);
     testo = parla(FRASI.unaSotto, serie);
@@ -321,7 +326,7 @@ export function testoAndamento(c) {
   }
   // La seconda riga non deve contraddire la prima
   if (c.trend >= 2) return c.tipo === 'sotto' || c.tipo === 'calo' ? `Nell'ultimo mese però sei salito ${del(c.trend)}%.` : `Qui sei salito ${del(c.trend)}% nell'ultimo mese.`;
-  if (c.trend <= -3 && !['sali', 'doppio', 'fermo', 'conferma'].includes(c.tipo)) return `Ultimo mese ${c.trend}%: oggi si inverte la rotta.`;
+  if (c.trend <= -3 && !['sali', 'doppio', 'fermo'].includes(c.tipo)) return `Ultimo mese ${c.trend}%: oggi si inverte la rotta.`;
   return '';
 }
 

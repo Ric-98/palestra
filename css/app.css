@@ -1125,3 +1125,64 @@ html.schermo-spostato :is(.allena-head, .allena-piede, .sheet-backdrop, .tabbar,
 /* La scheda in una riga, sopra la tabella: nelle caselle c'è l'obiettivo di oggi */
 .scheda-riga { margin: 10px 0 8px 2px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .scheda-riga span { margin-right: 8px; color: var(--accent); }
+
+/* =====================================================================
+   Registro: l'esercizio che stai facendo è grande, gli altri una riga
+   ===================================================================== */
+.ex-chiuso {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 50px; margin: 0 0 8px;
+  padding: 10px 14px; border: 0; border-radius: var(--radius); background: var(--bg-elev); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.ex-chiuso:active { opacity: .8; }
+.ex-chiuso-nome { font-size: 15px; font-weight: 600; min-width: 0; }
+.ex-chiuso-nome .tag-ss { margin-left: 0; }
+.ex-chiuso-n { flex: none; max-width: 45%; font-size: 13px; color: var(--text-2); text-align: right; }
+.ex-chiuso-n svg { width: 20px; height: 20px; color: var(--accent); display: block; }
+.ex-chiuso.fatto .ex-chiuso-nome { color: var(--text-2); font-weight: 500; }
+.ex-card, .ex-chiuso, .ss-gruppo { scroll-margin-top: calc(var(--safe-top) + 64px); }
+/* Tre gruppi: cosa fare (titolo, scheda, nota), le serie, le aggiunte. Dentro un gruppo le cose
+   stanno attaccate; lo spazio sta solo fra un gruppo e l'altro. */
+.ex-card.grande { padding: 16px 16px 4px; margin-bottom: 12px; }
+.grande .ex-head { align-items: flex-start; }
+.grande .ex-head .icon-btn { margin: -8px -8px -8px 0; } /* il tasto resta grande ma non allarga la riga del titolo */
+.grande .ex-name { font-size: 15.5px; line-height: 1.3; }
+.grande .tag-ss { font-size: 11px; padding: 1px 7px; margin-left: 0; vertical-align: 1px; }
+.grande .ex-guida { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 22px; margin-top: 4px; }
+.grande .scheda-riga { margin: 0; font-size: 13.5px; }
+.grande .ex-guida .pill { background: none; margin: -8px 0; padding: 8px 0; font-size: 13px; color: var(--text-2); }
+.grande .ex-guida .pill svg { width: 16px; height: 16px; }
+.grande .ex-note { margin: 4px 0 0; }
+.grande .coach { margin: 4px 0 0; padding: 0; border: 0; }
+.grande .coach-testo { font-size: 13px; line-height: 1.4; color: var(--text-2); }
+.grande .coach-sub { margin-top: 1px; }
+
+.grande .set-table { margin-top: 18px; }
+.grande .set-row { grid-template-columns: 22px minmax(0, 1fr) 72px 60px 44px; gap: 8px; padding: 0; margin-bottom: 4px; }
+.grande .set-row.head { margin-bottom: 4px; padding: 0; }
+.grande .set-row.head span:nth-child(5) { display: none; }
+.grande .set-row.head span:first-child { text-align: left; }
+.grande .set-row.head span:nth-child(2) { padding-left: 0; }
+.grande .set-num { background: none; padding: 0; font-size: 14px; text-align: left; }
+.grande .set-prev, .grande button.set-prev { grid-column: 2; grid-row: 1; font-size: 12.5px; padding-left: 0; }
+.grande .set-in { height: 44px; font-size: 16px; border-radius: 12px; }
+.grande .set-check { height: 44px; border-radius: 12px; }
+/* Il voto compare solo a serie fatta, al posto dell'ultima volta */
+.grande .set-row:not(.head) .set-rpe { display: none; }
+.grande .set-row.done .set-prev { visibility: hidden; }
+.grande .set-row.done .set-rpe { display: flex; align-items: center; justify-content: flex-start; gap: 4px; grid-column: 2; grid-row: 1; height: 44px; padding: 0; background: none; color: var(--text-2); font-size: 12.5px; }
+.grande .set-row.done .set-rpe::before { content: 'RPE'; }
+.grande .set-row.done { background: none; }
+.grande .set-nota { margin: -4px 0 6px; padding: 0 0 0 30px; font-size: 12.5px; font-weight: 600; color: var(--accent); }
+.grande .rpe-rapido { margin: 0 0 4px; }
+
+.grande .ex-coda { display: flex; justify-content: space-between; margin-top: 12px; border-top: 1px solid var(--line); }
+.grande .ex-coda button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.ss-gruppo .ex-card.grande { margin: 0; }
+.ss-gruppo .ss-testa { padding: 14px 16px 0; }
+.ss-gruppo .ex-card.grande { padding-top: 10px; }
+.ss-gruppo .ex-card.grande + .ex-card.grande { padding-top: 16px; }
+.ex-chiuso { min-height: 46px; margin-bottom: 8px; padding: 10px 16px; }
+.ex-chiuso-nome { font-size: 14.5px; }
+.ex-chiuso-n { font-size: 12.5px; }
+.allena-piede .allena-stats:not(:has(#st-volume)) { display: flex; justify-content: space-between; }
+.grande .set-num, .grande .set-prev, .grande .set-rpe { position: relative; top: 2px; } /* alla stessa altezza dei numeri nei campi */
