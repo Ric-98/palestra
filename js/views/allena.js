@@ -648,14 +648,21 @@ function aggiungiSet(i) {
 
 function aggiungiEsercizio() {
   const s = schedaAttiva();
+  const aggiungi = (e) => {
+    w.esercizi.push(e);
+    aperto = e;
+    calcolaCache(); salva(); ridisegnaTutto();
+    setTimeout(() => el.querySelector(`#ex-${w.esercizi.length - 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+  // Dalla scheda, giorno per giorno: arriva con le sue serie, reps e note. Il giorno di oggi non serve.
+  const giorni = ((s && s.giorni) || []).filter((g) => g.id !== w.giornoId).map((g) => ({
+    nome: g.nome, voci: (g.esercizi || []).map((voce) => { const e = C.esercizioDaPiano(voce); return { voce, nome: e.nome, scheda: e.scheda }; }),
+  })).filter((g) => g.voci.length);
   scegliEsercizio({
+    giorni,
     blocchi: (s && s.extra) || [],
-    onScelta: (id) => {
-      w.esercizi.push(C.esercizioDaPiano({ ex: id, serie: '3x10', libero: true }));
-      aperto = w.esercizi[w.esercizi.length - 1];
-      calcolaCache(); salva(); ridisegnaTutto();
-      setTimeout(() => el.querySelector(`#ex-${w.esercizi.length - 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-    },
+    onVoce: (voce) => aggiungi(C.esercizioDaPiano({ ...voce, superset: null })),
+    onScelta: (id) => aggiungi(C.esercizioDaPiano({ ex: id, serie: '3x10', libero: true })),
     onBlocco: (blocco) => {
       for (const v of blocco.esercizi) w.esercizi.push(C.esercizioDaPiano(v));
       aperto = w.esercizi[w.esercizi.length - blocco.esercizi.length] || aperto;
